@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -129,5 +130,24 @@ func TestPlayerIdentity(t *testing.T) {
 	}
 	if got := post("/create", cookies...).Code; got != http.StatusOK {
 		t.Errorf("owner: got %d, want 200", got)
+	}
+}
+
+func TestGamePageRendersBoard(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	page, err := NewPage(os.DirFS("../.."), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	page.render(c, "game", gin.H{"Positions": boardPositions(), "Lines": boardLines()})
+	if len(c.Errors) > 0 {
+		t.Fatal(c.Errors)
+	}
+	for class, want := range map[string]int{`class="hit"`: 24, `class="mark"`: 24, `class="hole"`: 24, "<line ": 32} {
+		if got := strings.Count(w.Body.String(), class); got != want {
+			t.Errorf("%s: got %d, want %d", class, got, want)
+		}
 	}
 }

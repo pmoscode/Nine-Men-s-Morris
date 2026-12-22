@@ -11,6 +11,8 @@ persistente SQLite-Highscore-Datenbank und Revanche-Funktion.
 - **Zuschauermodus** – laufenden Partien live zusehen
 - **Wiederverbindung** – bei Verbindungsabbruch 60 Sekunden Kulanzzeit zum Reconnect
 - **Revanche** – nach Spielende direkt eine neue Partie gegen denselben Gegner starten
+- **Räumliches Spielbrett** – drei Materialien (Nussbaum, Schiefer, Nacht), wahlweise geneigt, animierte Steine, per
+  Tastatur spielbar (Pfeiltasten, Enter, Esc)
 - **Highscores** – persistente Sieg-/Niederlage- und ELO-Statistik pro Spielername (SQLite)
 - **Self-contained** – Templates, CSS, JS und Schrift sind zur Build-Zeit ins Go-Binary eingebettet, kein externes
   Dateisystem nötig; der Browser lädt nichts von Drittanbietern

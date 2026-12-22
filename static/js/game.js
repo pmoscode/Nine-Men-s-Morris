@@ -53,14 +53,6 @@ function mkSounds(isMuted) {
 
 // ─── Board data (mirrors internal/game/board.go) ─────────────────────────────
 
-// SVG positions matching board.go SVGPositions (600×600 viewBox)
-const BOARD_POSITIONS = [
-  [50,50],[300,50],[550,50],    // 0,1,2
-  [550,300],[550,550],[300,550],[50,550],[50,300],  // 3,4,5,6,7
-  [150,150],[300,150],[450,150],[450,300],[450,450],[300,450],[150,450],[150,300], // 8–15
-  [250,250],[300,250],[350,250],[350,300],[350,350],[300,350],[250,350],[250,300], // 16–23
-];
-
 // All 16 mills
 const MILLS = [
   [0,1,2],[2,3,4],[4,5,6],[6,7,0],
@@ -75,6 +67,13 @@ const CLOSE_REASONS = { 4403: 'gone', 4404: 'gone', 4409: 'replaced' };
 // Matches the server's grace period for reconnecting players.
 const RECONNECT_WINDOW_MS = 60_000;
 
+// Board looks; the colours are defined per id in board.css.
+const MATERIALS = [
+  { id: 'walnut', label: 'Walnut', color: '#8a5a36' },
+  { id: 'slate',  label: 'Slate',  color: '#56626b' },
+  { id: 'night',  label: 'Night',  color: '#2f2940' },
+];
+
 // ─── Alpine component ─────────────────────────────────────────────────────────
 
 function muehleGame() {
@@ -84,6 +83,8 @@ function muehleGame() {
   const token       = _el.dataset.token        || '';
   const spectator   = _el.dataset.spectator    === 'true';
   const aiDifficulty = _el.dataset.aiDifficulty || '';
+
+  let board = null; // see board.js; kept out of Alpine's reactive data
 
   return {
     // state
@@ -117,8 +118,9 @@ function muehleGame() {
     ws: null,
     _timerId: null,
 
-    // board constants (used by isValidTarget / adjacent logic)
-    positions: BOARD_POSITIONS,
+    materials: MATERIALS,
+    material: MATERIALS[0].id,
+    tilted: true,
 
     // ── lifecycle ──────────────────────────────────────────────────────────────
 
@@ -127,6 +129,13 @@ function muehleGame() {
       this.shareLink = window.location.href;
       this.muted = localStorage.getItem('muehle_muted') === '1';
       this._sounds = mkSounds(() => this.muted);
+      const material = localStorage.getItem('muehle_material');
+      if (MATERIALS.some(m => m.id === material)) this.material = material;
+      this.tilted = localStorage.getItem('muehle_tilt') !== '0';
+      board = createBoard(document.getElementById('board'), {
+        onPick: (pos) => this.handlePositionClick(pos),
+        onCancel: () => { this.selected = null; },
+      });
       // Token is pre-assigned server-side and passed directly – no async join needed.
       this.connect(token);
     },
@@ -188,6 +197,16 @@ function muehleGame() {
         gone: 'This game is no longer available',
         replaced: 'This game was opened in another tab',
       }[this.abandonReason] || 'Opponent has left the game';
+    },
+
+    get finished() {
+      return this.phase === 'over' || this.phase === 'abandoned';
+    },
+
+    get resultIcon() {
+      if (this.phase === 'abandoned') return '🚪';
+      if (this.spectator) return '🏁';
+      return this.myWon ? '🏆' : '💀';
     },
 
     get overTitle() {
@@ -292,15 +311,12 @@ function muehleGame() {
         for (let i = 0; i < 24; i++) {
           if (prev.Board[i] !== state.Board[i]) diff.push(i);
         }
-        if (diff.length === 1) {
-          if (prev.Board[diff[0]] === 0) this._sounds.place();
-          else                           this._sounds.remove();
-        } else if (diff.length === 2) {
-          this._sounds.move();
-        }
-        if (!prev.MustRemove && state.MustRemove) {
-          setTimeout(() => this._sounds && this._sounds.mill(), 170);
-        }
+        // Sounds follow the stone's landing, not the start of its movement.
+        const land = landingDelay();
+        const play = (name, delay) => setTimeout(() => this._sounds[name](), delay);
+        if (diff.length === 1) play(prev.Board[diff[0]] === 0 ? 'place' : 'remove', land);
+        else if (diff.length === 2) play('move', land);
+        if (!prev.MustRemove && state.MustRemove) play('mill', land + 120);
       }
 
       this.gs = state;
@@ -333,6 +349,43 @@ function muehleGame() {
           ? 'Your turn – choose a stone to fly'
           : 'Your turn – choose a stone to move';
       }
+    },
+
+    isToMove(player) {
+      return this.phase === 'playing' && this.gs !== null && this.gs.Turn === player;
+    },
+
+    // ── board ──────────────────────────────────────────────────────────────────
+
+    // Runs via x-effect whenever something it reads changes.
+    renderBoard() {
+      const gs = this.gs;
+      if (!gs || !board) return; // keep the last position while a new state is on its way
+
+      const valid = this.reconnecting ? [] : gs.Board.flatMap((_, i) => (this.isValidTarget(i) ? [i] : []));
+      const selectable = this.phase === 'playing' && !this.reconnecting && !this.spectator
+        && gs.Phase === 1 && gs.Turn === this.myPlayer && !gs.MustRemove
+        ? gs.Board.flatMap((v, i) => (v === this.myPlayer ? [i] : []))
+        : [];
+      board.update({
+        board: [...gs.Board],
+        toPlace: [...gs.ToPlace],
+        me: this.myPlayer || 1,
+        selected: this.selected,
+        targets: new Set(this.selected !== null ? valid : []),
+        removable: new Set(gs.MustRemove ? valid : []),
+        usable: new Set([...valid, ...selectable]),
+      });
+    },
+
+    setMaterial(id) {
+      this.material = id;
+      localStorage.setItem('muehle_material', id);
+    },
+
+    toggleTilt() {
+      this.tilted = !this.tilted;
+      localStorage.setItem('muehle_tilt', this.tilted ? '1' : '0');
     },
 
     // ── click handling ─────────────────────────────────────────────────────────
@@ -420,10 +473,6 @@ function muehleGame() {
       return false;
     },
 
-    isSelected(pos) {
-      return this.selected === pos;
-    },
-
     isMillStone(pos) {
       if (!this.gs) return false;
       const board = this.gs.Board;
@@ -441,15 +490,6 @@ function muehleGame() {
         [17,23],[16,18,9],[17,19],[18,20,11],[19,21],[20,22,13],[21,23],[22,16,15],
       ];
       return adj[pos] || [];
-    },
-
-    // ── stone appearance ───────────────────────────────────────────────────────
-
-    stoneGradient(player) {
-      if (player === 1) {
-        return 'url(#stoneWhite)';
-      }
-      return 'url(#stoneBlack)';
     },
 
     // ── helpers ────────────────────────────────────────────────────────────────

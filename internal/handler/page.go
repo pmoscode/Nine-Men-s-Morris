@@ -11,15 +11,14 @@ import (
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/repository"
 )
 
-// BoardPos is passed to the game template for SVG rendering.
+// BoardPos is a board position passed to the game template.
 type BoardPos struct {
-	I  int
-	X  int
-	Y  int
-	RX int // reflex highlight X (X-6)
-	RY int // reflex highlight Y (Y-6)
-	SX int // shadow X (X+2)
-	SY int // shadow Y (Y+3)
+	I, X, Y int
+}
+
+// BoardLine connects two adjacent board positions.
+type BoardLine struct {
+	X1, Y1, X2, Y2 int
 }
 
 type PageHandler struct {
@@ -76,16 +75,20 @@ func (h *PageHandler) Lobby(c *gin.Context) {
 }
 
 func boardPositions() []BoardPos {
-	positions := make([]BoardPos, 24)
+	positions := make([]BoardPos, len(game.SVGPositions))
 	for i, p := range game.SVGPositions {
-		positions[i] = BoardPos{
-			I: i,
-			X: p[0], Y: p[1],
-			RX: p[0] - 6, RY: p[1] - 6,
-			SX: p[0] + 2, SY: p[1] + 3,
-		}
+		positions[i] = BoardPos{I: i, X: p[0], Y: p[1]}
 	}
 	return positions
+}
+
+func boardLines() []BoardLine {
+	lines := make([]BoardLine, len(game.Lines))
+	for i, l := range game.Lines {
+		a, b := game.SVGPositions[l[0]], game.SVGPositions[l[1]]
+		lines[i] = BoardLine{X1: a[0], Y1: a[1], X2: b[0], Y2: b[1]}
+	}
+	return lines
 }
 
 func (h *PageHandler) Game(c *gin.Context) {
@@ -114,6 +117,7 @@ func (h *PageHandler) Game(c *gin.Context) {
 		"RoomID":       roomID,
 		"Token":        token,
 		"Positions":    boardPositions(),
+		"Lines":        boardLines(),
 		"Spectator":    false,
 		"AIDifficulty": "",
 	})
@@ -140,6 +144,7 @@ func (h *PageHandler) Spectate(c *gin.Context) {
 		"RoomID":       roomID,
 		"Token":        "",
 		"Positions":    boardPositions(),
+		"Lines":        boardLines(),
 		"Spectator":    true,
 		"AIDifficulty": "",
 	})
@@ -162,6 +167,7 @@ func (h *PageHandler) AI(c *gin.Context) {
 		"RoomID":       "",
 		"Token":        "",
 		"Positions":    boardPositions(),
+		"Lines":        boardLines(),
 		"Spectator":    false,
 		"AIDifficulty": difficulty,
 	})

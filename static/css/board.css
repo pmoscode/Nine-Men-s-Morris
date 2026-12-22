@@ -1,0 +1,126 @@
+/* Game board. Every material is a set of colours, the drawing itself is shared. */
+
+.board-stage {
+  --chrome: 19rem; /* height of everything around the board */
+  --board-ratio: calc(770 / 625);
+  --tilt: 0deg;
+  --tilt-loss: 0; /* share of the height that disappears when tilted */
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--table);
+  perspective: 1300px;
+  padding: 0.75rem 1rem 1rem;
+  transition: background-color 0.3s;
+}
+
+[data-material="walnut"] {
+  --table: #211711;
+  --board-light: #8a5a36; --board-dark: #5b3820; --board-edge: #38210f; --board-rim: #b98455;
+  --groove: #2a170a; --grain: 0.16;
+  --white-1: #fff6e2; --white-2: #e2cfa6; --white-3: #a58c5e;
+  --black-1: #6d4a3a; --black-2: #33201a; --black-3: #150c09;
+}
+[data-material="slate"] {
+  --table: #1b2024;
+  --board-light: #56626b; --board-dark: #363f46; --board-edge: #20272c; --board-rim: #84929c;
+  --groove: #171c20; --grain: 0;
+  --white-1: #ffffff; --white-2: #d6dde1; --white-3: #8f9aa1;
+  --black-1: #b8604a; --black-2: #7a3323; --black-3: #43180f;
+}
+[data-material="night"] {
+  --table: #13111d;
+  --board-light: #2f2940; --board-dark: #1a1726; --board-edge: #0a0911; --board-rim: #443c5c;
+  --groove: #7d5a33; --grain: 0;
+  --white-1: #ffffff; --white-2: #d2d2da; --white-3: #8a8a98;
+  --black-1: #6a6480; --black-2: #2f2b3d; --black-3: #121019;
+}
+
+/* The board always fits the window height. */
+.board {
+  --board-width: min(100%, max(22rem, (100dvh - var(--chrome)) * var(--board-ratio) / (1 - var(--tilt-loss))));
+  display: block;
+  width: var(--board-width);
+  height: auto;
+  /* Pull the board up into the space freed by tilting it. */
+  margin: calc(var(--board-width) / var(--board-ratio) * var(--tilt-loss) * -1) auto 0;
+  user-select: none;
+  touch-action: manipulation;
+  transform-origin: 50% 100%;
+  transform: rotateX(var(--tilt));
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.board-stage.is-tilted { --tilt: 24deg; --tilt-loss: 0.15; }
+.is-finished .board-stage { --chrome: 22.5rem; }
+
+.board .portrait { display: none; }
+
+.board .surface { fill: url(#boardSurface); stroke: var(--board-rim); stroke-width: 1.5; }
+.board .edge { fill: var(--board-edge); }
+.board .tray { fill: #000; opacity: 0.28; }
+.board .groove-light { stroke: var(--board-rim); stroke-width: 6; opacity: 0.6; }
+.board .groove { stroke: var(--groove); stroke-width: 5; }
+.board .hole { fill: var(--groove); }
+
+.board .mills line {
+  stroke: #ffc861; stroke-width: 8; stroke-linecap: round; opacity: 0.75;
+}
+.board .mills .is-new {
+  stroke-dasharray: 1;
+  animation: mill-close 0.9s 0.25s ease-out backwards;
+}
+@keyframes mill-close {
+  0% { stroke-dashoffset: 1; opacity: 1; stroke-width: 8; }
+  45% { stroke-dashoffset: 0; opacity: 1; stroke-width: 15; }
+  100% { stroke-dashoffset: 0; opacity: 0.75; stroke-width: 8; }
+}
+
+.board .mark { fill: none; pointer-events: none; stroke: none; stroke-width: 3; }
+.board .mark.is-last { stroke: #fff; stroke-opacity: 0.45; stroke-width: 2; }
+.board .mark.is-target { fill: #ffc861; fill-opacity: 0.85; stroke: none; }
+.board .mark.is-selected { stroke: #ffc861; stroke-opacity: 1; }
+.board .mark.is-removable { stroke: #ff7b5c; stroke-opacity: 1; stroke-width: 4; }
+.board .last-origin { fill: none; stroke: #fff; stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 4 4; }
+
+.board .stone { pointer-events: none; }
+.board .stone .lift { transition: transform 0.18s; }
+.board .stone.is-selected .lift { transform: translateY(-9px) scale(1.06); }
+.board .stone.ghost { opacity: 0.6; }
+.board .stone.ghost .shadow { display: none; }
+
+.board .hit { fill: transparent; outline: none; }
+.board .hit.is-usable { cursor: pointer; }
+.board .hit:focus-visible { stroke: #fff; stroke-width: 3; }
+
+.player-stone {
+  width: 1.25rem; height: 1.25rem; flex-shrink: 0; border-radius: 9999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.player-stone.is-white { background: radial-gradient(circle at 35% 35%, var(--white-1), var(--white-3)); }
+.player-stone.is-black { background: radial-gradient(circle at 35% 35%, var(--black-1), var(--black-3)); }
+
+.material-swatch {
+  width: 1.1rem; height: 1.1rem; border-radius: 9999px; border: 2px solid rgba(255, 255, 255, 0.35);
+}
+.board-control {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.75rem;
+  border-radius: 0.5rem; font-size: 0.8125rem; color: #a7a9be; cursor: pointer;
+}
+.board-control:hover { background: rgba(255, 255, 255, 0.06); color: #fffffe; }
+.board-control[aria-pressed="true"] { color: #fffffe; }
+.board-control[aria-pressed="true"] .material-swatch { border-color: #e8a045; }
+
+/* Same breakpoint as narrowScreen in board.js: trays move above and below the board. */
+@media (max-width: 640px) {
+  .board-stage { --chrome: 9rem; --board-ratio: calc(600 / 776); padding: 0.25rem; }
+  .is-finished .board-stage { --chrome: 9rem; }
+  .board-stage.is-tilted { --tilt: 14deg; --tilt-loss: 0.07; }
+  .board .portrait { display: inline; }
+  .board .landscape { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board, .board-stage, .board .stone .lift { transition: none; }
+  .board .mills .is-new { animation: none; }
+}

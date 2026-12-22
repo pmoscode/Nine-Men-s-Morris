@@ -74,7 +74,8 @@ var Mills = [16][3]int{
 	{7, 15, 23},
 }
 
-// SVGPositions maps position index → (cx, cy) on a 600×600 viewBox.
+// SVGPositions maps position index → (cx, cy) on a 600×600 board. The rings are
+// evenly spaced so that neighbouring positions are at least 83 units apart.
 var SVGPositions = [24][2]int{
 	// Outer ring
 	0: {50, 50},
@@ -86,23 +87,23 @@ var SVGPositions = [24][2]int{
 	6: {50, 550},
 	7: {50, 300},
 	// Middle ring
-	8:  {150, 150},
-	9:  {300, 150},
-	10: {450, 150},
-	11: {450, 300},
-	12: {450, 450},
-	13: {300, 450},
-	14: {150, 450},
-	15: {150, 300},
+	8:  {133, 133},
+	9:  {300, 133},
+	10: {467, 133},
+	11: {467, 300},
+	12: {467, 467},
+	13: {300, 467},
+	14: {133, 467},
+	15: {133, 300},
 	// Inner ring
-	16: {250, 250},
-	17: {300, 250},
-	18: {350, 250},
-	19: {350, 300},
-	20: {350, 350},
-	21: {300, 350},
-	22: {250, 350},
-	23: {250, 300},
+	16: {217, 217},
+	17: {300, 217},
+	18: {383, 217},
+	19: {383, 300},
+	20: {383, 383},
+	21: {300, 383},
+	22: {217, 383},
+	23: {217, 300},
 }
 
 // Lines lists all board edges as pairs of position indices (for SVG rendering).

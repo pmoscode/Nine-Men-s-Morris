@@ -2,121 +2,88 @@
 {{define "content"}}
 <div
   id="muehle-root"
-  class="max-w-7xl mx-auto px-4 py-6"
+  class="max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-4"
   data-room-id="{{.RoomID}}"
   data-player-name="{{.PlayerName}}"
   data-token="{{.Token}}"
   data-spectator="{{.Spectator}}"
   data-ai-difficulty="{{.AIDifficulty}}"
   x-data="muehleGame()"
+  x-effect="renderBoard()"
+  data-material="walnut"
+  :data-material="material"
+  :class="finished ? 'is-finished' : ''"
 >
   {{/* Elements that follow the game state use .is-hidden instead of x-show: x-show
        hides at once but shows with a delay, so a quick show/hide leaves them visible. */}}
 
-  <!-- ── Game over modal ───────────────────────────────────────────────── -->
-  <div :class="phase === 'over' ? '' : 'is-hidden'" x-cloak
-       class="fixed inset-0 z-50 flex items-center justify-center px-4"
-       style="background:rgba(0,0,0,0.82);">
-    <div class="glass p-10 text-center max-w-sm w-full ">
-      <div class="text-5xl mb-4" x-text="spectator ? '🏁' : (myWon ? '🏆' : '💀')"></div>
-      <h2 class="text-2xl font-bold mb-1" style="color:#fffffe;" x-text="overTitle"></h2>
-      <p class="text-sm mb-6" style="color:#a7a9be;" x-text="overText"></p>
-      <div x-show="gameOverStats.length" class="mb-6 space-y-2">
-        <template x-for="s in gameOverStats" :key="s.name">
-          <div class="flex justify-between text-sm px-4 py-2 rounded-lg" style="background:rgba(255,255,255,0.05);">
-            <span style="color:#fffffe;" x-text="s.name"></span>
-            <span class="flex items-center gap-3">
-              <span style="color:#a7a9be;"><span style="color:#e8a045;" x-text="s.wins"></span>W / <span x-text="s.losses"></span>L</span>
-              <span class="font-mono font-semibold" style="color:#e8a045;" x-text="s.elo"></span>
-              <span class="text-xs font-mono" :style="s.eloDelta >= 0 ? 'color:#4ade80' : 'color:#f87171'"
-                    x-text="(s.eloDelta >= 0 ? '+' : '') + s.eloDelta"></span>
-            </span>
-          </div>
-        </template>
-      </div>
-      <!-- Multiplayer buttons -->
-      <div x-show="!spectator && !aiDifficulty" class="flex flex-wrap gap-3">
-        <a href="/lobby" class="btn-secondary flex-1 text-center">Lobby</a>
-        <button @click="requestRematch()"
-                :disabled="rematchRequested || opponentGone"
-                class="btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                x-text="rematchLabel">
-        </button>
-        <a href="/highscores" class="btn-secondary flex-1 text-center">Scores</a>
-      </div>
-      <!-- AI game buttons -->
-      <div x-show="aiDifficulty" class="flex gap-3">
-        <a href="/lobby" class="btn-secondary flex-1 text-center">Lobby</a>
-        <a :href="'/ai?difficulty=' + aiDifficulty" class="btn-primary flex-1 text-center">Play again</a>
-      </div>
-      <!-- Spectator buttons -->
-      <div x-show="spectator" class="flex gap-3">
-        <a href="/lobby" class="btn-secondary flex-1 text-center">Lobby</a>
-        <a href="/highscores" class="btn-primary flex-1 text-center">Highscores</a>
-      </div>
-    </div>
-  </div>
-
-  <!-- ── Opponent left modal ───────────────────────────────────────────── -->
-  <div :class="phase === 'abandoned' ? '' : 'is-hidden'" x-cloak
-       class="fixed inset-0 z-50 flex items-center justify-center px-4"
-       style="background:rgba(0,0,0,0.82);">
-    <div class="glass p-10 text-center max-w-sm w-full ">
-      <div class="text-4xl mb-4">🚪</div>
-      <h2 class="text-xl font-semibold mb-2" style="color:#fffffe;" x-text="abandonText"></h2>
-      <a href="/lobby" class="btn-primary inline-block mt-4">Back to lobby</a>
-    </div>
-  </div>
-
   <!-- ── Player info bar ──────────────────────────────────────────────── -->
-  <div class="flex items-center justify-between mb-4 gap-4">
-    <div class="glass px-4 py-3 flex items-center gap-3 flex-1 transition-all"
-         :class="gs && gs.Turn === 1 && !gs.MustRemove ? 'ring-1 ring-amber-400/60' : ''">
-      <div class="w-5 h-5 rounded-full flex-shrink-0"
-           style="background:radial-gradient(circle at 35% 35%,#f0f0f0,#b0b0b0);box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>
-      <div class="min-w-0">
-        <p class="text-sm font-semibold truncate" style="color:#fffffe;" x-text="playerNames[0] || 'Player 1'"></p>
-        <p class="text-xs" style="color:#a7a9be;">
-          <span x-text="gs ? gs.ToPlace[0] : 9"></span> Hand ·
-          <span x-text="gs ? gs.OnBoard1 : 0"></span> Board
-        </p>
-      </div>
-      <span :class="gs && gs.Turn === 1 && !gs.MustRemove ? '' : 'is-hidden'" x-cloak
-            class="ml-auto text-xs px-2 py-0.5 rounded shrink-0"
-            style="background:#e8a04520;color:#e8a045;">To move</span>
+  <div class="flex items-center justify-between mb-2 gap-2 sm:gap-4">
+    <div class="glass px-3 sm:px-4 py-2.5 flex items-center gap-3 flex-1 min-w-0 transition-all"
+         :class="isToMove(1) ? 'ring-1 ring-amber-400/60' : ''">
+      <span class="player-stone is-white"></span>
+      <p class="text-sm font-semibold truncate min-w-0" style="color:#fffffe;" x-text="playerNames[0] || 'Player 1'"></p>
+      <p class="sr-only"><span x-text="gs ? gs.ToPlace[0] : 9"></span> stones in hand,
+        <span x-text="gs ? gs.OnBoard1 : 0"></span> on the board</p>
+      <span :class="isToMove(1) ? '' : 'is-hidden'" x-cloak class="ml-auto shrink-0">
+        <span class="hidden sm:inline text-xs px-2 py-0.5 rounded" style="background:#e8a04520;color:#e8a045;">To move</span>
+        <span class="sm:hidden block w-2 h-2 rounded-full" style="background:#e8a045;"></span>
+      </span>
     </div>
     <div class="text-center hidden md:block shrink-0">
       <p class="text-xs font-medium uppercase tracking-widest" style="color:#a7a9be;" x-text="phaseLabel"></p>
-      <p x-show="startedAt > 0" class="text-sm font-mono font-medium mt-0.5" style="color:#fffffe;" x-text="timeLabel"></p>
-      <div class="flex items-center justify-center gap-2 mt-1">
-        <span x-show="spectator" x-cloak class="text-xs px-2 py-0.5 rounded" style="background:#e8a04520;color:#e8a045;">👁 Spectator</span>
-        <button x-show="!spectator" @click="toggleMute()" class="text-base leading-none opacity-60 hover:opacity-100 transition-opacity"
-                :title="muted ? 'Enable sound' : 'Disable sound'"
-                x-text="muted ? '🔇' : '🔊'">
-        </button>
-      </div>
+      <p x-show="startedAt > 0" class="text-sm font-mono font-medium" style="color:#fffffe;" x-text="timeLabel"></p>
     </div>
-    <div class="glass px-4 py-3 flex items-center gap-3 flex-1 transition-all"
-         :class="gs && gs.Turn === 2 && !gs.MustRemove ? 'ring-1 ring-amber-400/60' : ''">
-      <div class="w-5 h-5 rounded-full flex-shrink-0"
-           style="background:radial-gradient(circle at 35% 35%,#4a4a4a,#1a1a1a);box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>
-      <div class="min-w-0">
-        <p class="text-sm font-semibold truncate" style="color:#fffffe;" x-text="playerNames[1] || 'Player 2'"></p>
-        <p class="text-xs" style="color:#a7a9be;">
-          <span x-text="gs ? gs.ToPlace[1] : 9"></span> Hand ·
-          <span x-text="gs ? gs.OnBoard2 : 0"></span> Board
-        </p>
-      </div>
-      <span :class="gs && gs.Turn === 2 && !gs.MustRemove ? '' : 'is-hidden'" x-cloak
-            class="ml-auto text-xs px-2 py-0.5 rounded shrink-0"
-            style="background:#e8a04520;color:#e8a045;">To move</span>
+    <div class="glass px-3 sm:px-4 py-2.5 flex items-center gap-3 flex-1 min-w-0 transition-all"
+         :class="isToMove(2) ? 'ring-1 ring-amber-400/60' : ''">
+      <span class="player-stone is-black"></span>
+      <p class="text-sm font-semibold truncate min-w-0" style="color:#fffffe;" x-text="playerNames[1] || 'Player 2'"></p>
+      <p class="sr-only"><span x-text="gs ? gs.ToPlace[1] : 9"></span> stones in hand,
+        <span x-text="gs ? gs.OnBoard2 : 0"></span> on the board</p>
+      <span :class="isToMove(2) ? '' : 'is-hidden'" x-cloak class="ml-auto shrink-0">
+        <span class="hidden sm:inline text-xs px-2 py-0.5 rounded" style="background:#e8a04520;color:#e8a045;">To move</span>
+        <span class="sm:hidden block w-2 h-2 rounded-full" style="background:#e8a045;"></span>
+      </span>
     </div>
   </div>
 
   <!-- ── Status message ───────────────────────────────────────────────── -->
-  <div class="text-center mb-3 h-7">
-    <p class="text-sm font-medium" style="color:#e8a045;" x-text="statusMsg"></p>
+  <div :class="finished ? 'is-hidden' : ''" class="flex items-center justify-center min-h-7 mb-2" aria-live="polite">
+    <p class="text-sm font-medium text-center" style="color:#e8a045;" x-text="statusMsg"></p>
   </div>
+
+  <!-- ── Result ───────────────────────────────────────────────────────── -->
+  <section :class="finished ? '' : 'is-hidden'" x-cloak role="status"
+           class="glass mb-2 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+    <div class="flex items-center gap-3 flex-1 min-w-52">
+      <span class="text-3xl" aria-hidden="true" x-text="resultIcon"></span>
+      <div>
+        <h2 class="text-lg font-bold leading-tight" style="color:#fffffe;" x-text="phase === 'over' ? overTitle : abandonText"></h2>
+        <p x-show="phase === 'over'" class="text-sm" style="color:#a7a9be;" x-text="overText"></p>
+      </div>
+    </div>
+    <div x-show="gameOverStats.length" class="text-sm">
+      <template x-for="s in gameOverStats" :key="s.name">
+        <p class="flex justify-between gap-4">
+          <span class="truncate max-w-40" style="color:#fffffe;" x-text="s.name"></span>
+          <span class="font-mono whitespace-nowrap" style="color:#a7a9be;">
+            <span x-text="s.elo"></span>
+            <span :style="s.eloDelta >= 0 ? 'color:#4ade80' : 'color:#f87171'"
+                  x-text="(s.eloDelta >= 0 ? '+' : '') + s.eloDelta"></span>
+          </span>
+        </p>
+      </template>
+    </div>
+    <div class="flex flex-wrap gap-2 grow sm:grow-0">
+      <a href="/lobby" class="btn-secondary flex-1 text-center text-sm">Lobby</a>
+      <button x-show="phase === 'over' && !spectator && !aiDifficulty" @click="requestRematch()"
+              :disabled="rematchRequested || opponentGone"
+              class="btn-primary flex-1 text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+              x-text="rematchLabel"></button>
+      <a x-show="aiDifficulty" :href="'/ai?difficulty=' + aiDifficulty"
+         class="btn-primary flex-1 text-center text-sm whitespace-nowrap">Play again</a>
+    </div>
+  </section>
 
   <!-- ── Own connection lost notice ───────────────────────────────────── -->
   <div :class="reconnecting ? '' : 'is-hidden'" x-cloak class="text-center mb-2" role="status">
@@ -131,133 +98,131 @@
   </div>
 
   <!-- ── Board ────────────────────────────────────────────────────────── -->
-  <div class="flex justify-center relative">
-    <div class="glass p-4 md:p-6 w-full max-w-[1000px] relative">
+  <div class="board-stage" :class="tilted ? 'is-tilted' : ''">
 
-      <!-- Waiting overlay (over the board) -->
-      <div :class="phase === 'waiting' || phase === 'connecting' ? '' : 'is-hidden'" x-cloak
-           class="absolute inset-0 z-10 rounded-2xl flex flex-col items-center justify-center gap-3"
-           style="background:rgba(15,14,23,0.78);backdrop-filter:blur(3px);">
-        <div class="flex gap-2">
-          <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
-          <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
-          <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
-        </div>
-        <p class="text-sm font-medium" style="color:#fffffe;"
-           x-text="spectator ? 'Game starting …' : (aiDifficulty ? 'Loading AI …' : 'Waiting for opponent …')"></p>
-        <div x-show="!spectator && !aiDifficulty" class="flex gap-2 mt-1">
-          <input :value="shareLink" class="input-field text-xs w-44" readonly @click="$el.select()">
-          <button @click="copyLink" class="btn-secondary px-2 text-xs">
-            <span x-text="copied ? '✓' : 'Copy'"></span>
-          </button>
-        </div>
-      </div>
+  <!-- Waiting overlay (over the board) -->
+  <div :class="phase === 'waiting' || phase === 'connecting' ? '' : 'is-hidden'" x-cloak
+       class="absolute inset-0 z-10 rounded-2xl flex flex-col items-center justify-center gap-3"
+       style="background:rgba(15,14,23,0.78);backdrop-filter:blur(3px);">
+    <div class="flex gap-2">
+      <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
+      <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
+      <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
+    </div>
+    <p class="text-sm font-medium" style="color:#fffffe;"
+       x-text="spectator ? 'Game starting …' : (aiDifficulty ? 'Loading AI …' : 'Waiting for opponent …')"></p>
+    <div x-show="!spectator && !aiDifficulty" class="flex gap-2 mt-1">
+      <input :value="shareLink" class="input-field text-xs w-44" readonly @click="$el.select()">
+      <button @click="copyLink" class="btn-secondary px-2 text-xs">
+        <span x-text="copied ? '✓' : 'Copy'"></span>
+      </button>
+    </div>
+  </div>
 
-      <!-- SVG board -->
-      <svg viewBox="0 0 600 600"
-           class="w-full select-none">
-        <defs>
-          <radialGradient id="boardBg" cx="50%" cy="50%" r="50%">
-            <stop offset="0%"   stop-color="#2a2535"/>
-            <stop offset="100%" stop-color="#15131f"/>
-          </radialGradient>
-          <radialGradient id="stoneWhite" cx="35%" cy="30%" r="65%">
-            <stop offset="0%"   stop-color="#f8f8f8"/>
-            <stop offset="60%"  stop-color="#d0d0d0"/>
-            <stop offset="100%" stop-color="#a0a0a0"/>
-          </radialGradient>
-          <radialGradient id="stoneBlack" cx="35%" cy="30%" r="65%">
-            <stop offset="0%"   stop-color="#555555"/>
-            <stop offset="60%"  stop-color="#2a2a2a"/>
-            <stop offset="100%" stop-color="#0d0d0d"/>
-          </radialGradient>
-          <filter id="lineGlow">
-            <feGaussianBlur stdDeviation="1.5" result="b"/>
-            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-          </filter>
-          <filter id="stoneGlow">
-            <feGaussianBlur stdDeviation="3" result="b"/>
-            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-          </filter>
-        </defs>
-
-        <rect width="600" height="600" rx="16" fill="url(#boardBg)"/>
-
-        <!-- Static lines -->
-        <g stroke="#e8a045" stroke-width="2" opacity="0.65" filter="url(#lineGlow)">
-          <line x1="50"  y1="50"  x2="300" y2="50"/><line x1="300" y1="50"  x2="550" y2="50"/>
-          <line x1="550" y1="50"  x2="550" y2="300"/><line x1="550" y1="300" x2="550" y2="550"/>
-          <line x1="550" y1="550" x2="300" y2="550"/><line x1="300" y1="550" x2="50"  y2="550"/>
-          <line x1="50"  y1="550" x2="50"  y2="300"/><line x1="50"  y1="300" x2="50"  y2="50"/>
-          <line x1="150" y1="150" x2="300" y2="150"/><line x1="300" y1="150" x2="450" y2="150"/>
-          <line x1="450" y1="150" x2="450" y2="300"/><line x1="450" y1="300" x2="450" y2="450"/>
-          <line x1="450" y1="450" x2="300" y2="450"/><line x1="300" y1="450" x2="150" y2="450"/>
-          <line x1="150" y1="450" x2="150" y2="300"/><line x1="150" y1="300" x2="150" y2="150"/>
-          <line x1="250" y1="250" x2="300" y2="250"/><line x1="300" y1="250" x2="350" y2="250"/>
-          <line x1="350" y1="250" x2="350" y2="300"/><line x1="350" y1="300" x2="350" y2="350"/>
-          <line x1="350" y1="350" x2="300" y2="350"/><line x1="300" y1="350" x2="250" y2="350"/>
-          <line x1="250" y1="350" x2="250" y2="300"/><line x1="250" y1="300" x2="250" y2="250"/>
-          <line x1="300" y1="50"  x2="300" y2="150"/><line x1="300" y1="150" x2="300" y2="250"/>
-          <line x1="550" y1="300" x2="450" y2="300"/><line x1="450" y1="300" x2="350" y2="300"/>
-          <line x1="300" y1="550" x2="300" y2="450"/><line x1="300" y1="450" x2="300" y2="350"/>
-          <line x1="50"  y1="300" x2="150" y2="300"/><line x1="150" y1="300" x2="250" y2="300"/>
+    <svg id="board" class="board" viewBox="-85 -5 770 625" role="group" aria-label="Nine Men's Morris board">
+      <defs>
+        <linearGradient id="boardSurface" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" style="stop-color:var(--board-light)"/>
+          <stop offset="1" style="stop-color:var(--board-dark)"/>
+        </linearGradient>
+        <pattern id="grain" width="770" height="96" patternUnits="userSpaceOnUse">
+          <g fill="none" stroke="#1a0d05" stroke-width="1.4">
+            <path d="M0 9C130 2 240 18 385 10S640 2 770 9"/>
+            <path d="M0 26C160 34 260 18 385 27S620 36 770 26" stroke-width="2.4"/>
+            <path d="M0 41C120 38 280 48 385 41S660 34 770 41"/>
+            <path d="M0 63C180 54 250 72 385 62S610 54 770 63" stroke-width="3"/>
+            <path d="M0 83C140 88 270 77 385 84S650 90 770 83"/>
+          </g>
+        </pattern>
+        <radialGradient id="whiteStone" cx="36%" cy="28%" r="78%">
+          <stop offset="0" style="stop-color:var(--white-1)"/>
+          <stop offset="0.6" style="stop-color:var(--white-2)"/>
+          <stop offset="1" style="stop-color:var(--white-3)"/>
+        </radialGradient>
+        <radialGradient id="blackStone" cx="36%" cy="28%" r="78%">
+          <stop offset="0" style="stop-color:var(--black-1)"/>
+          <stop offset="0.6" style="stop-color:var(--black-2)"/>
+          <stop offset="1" style="stop-color:var(--black-3)"/>
+        </radialGradient>
+        <g id="stone-1" class="stone">
+          <ellipse class="shadow" cx="6" cy="12" rx="26" ry="22" fill="#000" opacity="0.38"/>
+          <g class="lift">
+            <circle cy="5" r="24" style="fill:var(--white-3)"/>
+            <circle cy="-2" r="24" fill="url(#whiteStone)"/>
+            <circle cy="-2" r="15" fill="none" stroke-width="2" stroke-opacity="0.45" style="stroke:var(--white-3)"/>
+            <path d="M-17-12A21 21 0 0 1 8-21" fill="none" stroke="#fff" stroke-opacity="0.8" stroke-width="2.5" stroke-linecap="round"/>
+          </g>
         </g>
-
-        <!-- Static intersection dots -->
-        <g fill="#e8a045" opacity="0.45">
-          <circle cx="50"  cy="50"  r="4"/><circle cx="300" cy="50"  r="4"/><circle cx="550" cy="50"  r="4"/>
-          <circle cx="550" cy="300" r="4"/><circle cx="550" cy="550" r="4"/><circle cx="300" cy="550" r="4"/>
-          <circle cx="50"  cy="550" r="4"/><circle cx="50"  cy="300" r="4"/>
-          <circle cx="150" cy="150" r="4"/><circle cx="300" cy="150" r="4"/><circle cx="450" cy="150" r="4"/>
-          <circle cx="450" cy="300" r="4"/><circle cx="450" cy="450" r="4"/><circle cx="300" cy="450" r="4"/>
-          <circle cx="150" cy="450" r="4"/><circle cx="150" cy="300" r="4"/>
-          <circle cx="250" cy="250" r="4"/><circle cx="300" cy="250" r="4"/><circle cx="350" cy="250" r="4"/>
-          <circle cx="350" cy="300" r="4"/><circle cx="350" cy="350" r="4"/><circle cx="300" cy="350" r="4"/>
-          <circle cx="250" cy="350" r="4"/><circle cx="250" cy="300" r="4"/>
+        <g id="stone-2" class="stone">
+          <ellipse class="shadow" cx="6" cy="12" rx="26" ry="22" fill="#000" opacity="0.38"/>
+          <g class="lift">
+            <circle cy="5" r="24" style="fill:var(--black-3)"/>
+            <circle cy="-2" r="24" fill="url(#blackStone)"/>
+            <circle cy="-2" r="15" fill="none" stroke-width="2" stroke-opacity="0.45" style="stroke:var(--black-3)"/>
+            <path d="M-17-12A21 21 0 0 1 8-21" fill="none" stroke="#fff" stroke-opacity="0.3" stroke-width="2.5" stroke-linecap="round"/>
+          </g>
         </g>
-
-        {{/* Per-position elements generated server-side: no x-for in SVG */}}
-        {{range .Positions}}
-
-        <!-- valid-target highlight for position {{.I}} -->
-        <circle
-          :class="isValidTarget({{.I}}) ? '' : 'is-hidden'"
-          cx="{{.X}}" cy="{{.Y}}" r="20"
-          fill="rgba(232,160,69,0.15)"
-          stroke="#e8a045" stroke-width="1.5" stroke-dasharray="4 3"
-          class="pointer-events-none"/>
-
-        <!-- stone at position {{.I}} -->
-        <g :class="gs && gs.Board[{{.I}}] !== 0 ? '' : 'is-hidden'"
-           @click="handlePositionClick({{.I}})"
-           class="cursor-pointer">
-          <circle cx="{{.SX}}" cy="{{.SY}}" r="18" fill="rgba(0,0,0,0.45)"/>
-          <circle
-            cx="{{.X}}" cy="{{.Y}}" r="18"
-            :fill="gs && gs.Board[{{.I}}] === 1 ? 'url(#stoneWhite)' : 'url(#stoneBlack)'"
-            :stroke="isSelected({{.I}}) ? '#e8a045' : 'rgba(255,255,255,0.12)'"
-            :stroke-width="isSelected({{.I}}) ? '2.5' : '1'"
-            filter="url(#stoneGlow)"/>
-          <circle
-            cx="{{.RX}}" cy="{{.RY}}" r="5"
-            :fill="gs && gs.Board[{{.I}}] === 1 ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.12)'"/>
+        <g id="boardLines">
+          {{range .Lines}}<line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}"/>{{end}}
         </g>
+      </defs>
 
-        <!-- click target for empty position {{.I}} -->
-        <circle
-          :class="isValidTarget({{.I}}) && (!gs || gs.Board[{{.I}}] === 0) ? '' : 'is-hidden'"
-          cx="{{.X}}" cy="{{.Y}}" r="22"
-          fill="transparent"
-          class="cursor-pointer"
-          @click="handlePositionClick({{.I}})"/>
+      <!-- Wooden body; trays sit beside the board, on narrow screens above and below it -->
+      <g class="landscape">
+        <rect x="-76" y="22" width="752" height="596" rx="20" fill="#000" opacity="0.35"/>
+        <rect class="edge" x="-80" y="16" width="760" height="592" rx="20"/>
+        <rect class="surface" x="-80" y="0" width="760" height="592" rx="20"/>
+        <rect x="-80" y="0" width="760" height="592" rx="20" fill="url(#grain)" style="opacity:var(--grain)"/>
+        <rect class="tray" x="-66" y="68" width="52" height="464" rx="26"/>
+        <rect class="tray" x="614" y="68" width="52" height="464" rx="26"/>
+      </g>
+      <g class="portrait">
+        <rect class="edge" x="4" y="-60" width="592" height="752" rx="20"/>
+        <rect class="surface" x="4" y="-76" width="592" height="752" rx="20"/>
+        <rect x="4" y="-76" width="592" height="752" rx="20" fill="url(#grain)" style="opacity:var(--grain)"/>
+        <rect class="tray" x="68" y="-58" width="464" height="52" rx="26"/>
+        <rect class="tray" x="68" y="606" width="464" height="52" rx="26"/>
+      </g>
 
+      <!-- Milled lines: a light copy below the dark one makes them look engraved -->
+      <use href="#boardLines" class="groove-light" transform="translate(1.5 2)" stroke-linecap="round"/>
+      <use href="#boardLines" class="groove" stroke-linecap="round"/>
+      {{range .Positions}}<circle class="hole" cx="{{.X}}" cy="{{.Y}}" r="9"/>{{end}}
+
+      <!-- Filled in by static/js/board.js -->
+      <g class="mills"></g>
+      <circle class="last-origin is-hidden" r="20"/>
+      <g>{{range .Positions}}<circle class="mark" cx="{{.X}}" cy="{{.Y}}" r="30"/>{{end}}</g>
+      <g class="stones"></g>
+
+      <!-- Input targets, one per position in index order -->
+      <g>
+        {{range .Positions}}<circle class="hit" cx="{{.X}}" cy="{{.Y}}" r="41" role="button" tabindex="{{if .I}}-1{{else}}0{{end}}"/>
         {{end}}
+      </g>
+    </svg>
+  </div>
 
-      </svg>
+  <!-- ── Board controls ───────────────────────────────────────────────── -->
+  <div class="flex items-center justify-between mt-1">
+    <div class="flex" role="group" aria-label="Board material">
+      <template x-for="m in materials" :key="m.id">
+        <button type="button" class="board-control" :aria-pressed="material === m.id" @click="setMaterial(m.id)">
+          <span class="material-swatch" :style="'background:' + m.color"></span><span x-text="m.label"></span>
+        </button>
+      </template>
+    </div>
+    <div class="flex items-center">
+      <span x-show="spectator" x-cloak class="text-xs px-2 py-0.5 rounded" style="background:#e8a04520;color:#e8a045;">👁 <span class="hidden sm:inline">Spectator</span></span>
+      <button type="button" class="board-control" :aria-pressed="tilted" @click="toggleTilt()">Tilt</button>
+      <button type="button" class="board-control text-base" @click="toggleMute()"
+              :aria-label="muted ? 'Enable sound' : 'Disable sound'" :title="muted ? 'Enable sound' : 'Disable sound'"
+              x-text="muted ? '🔇' : '🔊'"></button>
     </div>
   </div>
 
 </div>
 
+<script src="/static/js/board.js"></script>
 <script src="/static/js/game.js"></script>
 {{end}}

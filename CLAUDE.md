@@ -76,6 +76,14 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 
 16 possible mills are defined as a static array in `internal/game/board.go`.
 
+`game.SVGPositions` is the only source of the drawing coordinates: `templates/game.html` renders lines, holes and hit targets from it, and `board.js` reads the positions back from the DOM.
+
+### Board Rendering
+
+- `static/js/game.js` — Alpine component: connection, rules for highlighting, status texts. `renderBoard()` (via `x-effect`) passes a plain view object to the board.
+- `static/js/board.js` — draws and animates the stones, pointer/keyboard input. All 18 stones exist permanently and move between hand tray, board and the opponent's tray; `reconcile()` derives the moves by comparing states.
+- `static/css/board.css` — materials are sets of CSS variables under `[data-material=…]`. A new material needs an entry there and in `MATERIALS` in `game.js`. The 640px breakpoint must match `narrowScreen` in `board.js`.
+
 ### Player Identity
 
 Players register a name — no passwords. `PlayerRepository.Claim` issues a secret token (HttpOnly cookie `player_token`, stored as a hash) that binds the name to the browser. Handlers must use `currentPlayer()` and never trust the `player_name` cookie alone. Names without a `token_hash` (registered before tokens existed) belong to whoever enters them first.
