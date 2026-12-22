@@ -34,6 +34,9 @@ func NewPage(embeddedFS fs.FS, assets *Assets, repo *repository.PlayerRepository
 	funcs := template.FuncMap{
 		"add":   func(a, b int) int { return a + b },
 		"asset": assets.URL,
+		"place": func(rank int, player *standing, byElo bool) gin.H {
+			return gin.H{"Rank": rank, "Player": player, "ByElo": byElo, "First": rank == 1}
+		},
 	}
 	tmpls := make(map[string]*template.Template, len(pages))
 
@@ -140,15 +143,6 @@ func (h *PageHandler) Game(c *gin.Context) {
 	})
 }
 
-func (h *PageHandler) Highscores(c *gin.Context) {
-	players, err := h.repo.List()
-	if err != nil {
-		c.Status(http.StatusInternalServerError)
-		return
-	}
-	h.render(c, "highscores", gin.H{"Players": players})
-}
-
 func (h *PageHandler) Spectate(c *gin.Context) {
 	roomID := c.Param("roomID")
 	if !h.hub.RoomAllowsSpectators(roomID) {
@@ -173,12 +167,6 @@ func (h *PageHandler) AI(c *gin.Context) {
 		redirectToLogin(c)
 		return
 	}
-	difficulty := c.DefaultQuery("difficulty", "medium")
-	switch difficulty {
-	case "easy", "medium", "hard":
-	default:
-		difficulty = "medium"
-	}
 	h.render(c, "game", gin.H{
 		"PlayerName":   name,
 		"RoomID":       "",
@@ -186,7 +174,7 @@ func (h *PageHandler) AI(c *gin.Context) {
 		"Positions":    boardPositions(),
 		"Lines":        boardLines(),
 		"Spectator":    false,
-		"AIDifficulty": difficulty,
+		"AIDifficulty": parseDifficulty(c.Query("difficulty")),
 	})
 }
 

@@ -14,7 +14,8 @@ persistente SQLite-Highscore-Datenbank und Revanche-Funktion.
 - **Räumliches Spielbrett** – drei Materialien (Nussbaum, Schiefer, Nacht), wahlweise geneigt, animierte Steine, per
   Tastatur spielbar (Pfeiltasten, Enter, Esc)
 - **Remis** – bei dreimal gleicher Stellung oder nach 50 Zügen ohne Schlagen
-- **Highscores** – persistente Sieg-/Remis-/Niederlage- und ELO-Statistik pro Spielername (SQLite)
+- **Highscores** – Siege, Remis und Niederlagen pro Spielername, getrennt nach Partien gegen Spieler (mit ELO) und gegen
+  die KI je Schwierigkeitsgrad (SQLite)
 - **Self-contained** – Templates, CSS, JS und Schrift sind zur Build-Zeit ins Go-Binary eingebettet, kein externes
   Dateisystem nötig; der Browser lädt nichts von Drittanbietern
 
@@ -154,7 +155,9 @@ CREATE TABLE players
 );
 ```
 
-Die Highscore-Tabelle ist nach ELO absteigend sortiert, bei Gleichstand nach Wins absteigend.
+Die Highscore-Tabelle ist nach ELO absteigend sortiert, bei Gleichstand nach Wins absteigend. Über die Reiter
+(`/highscores?by=easy|medium|hard`) lässt sie sich stattdessen nach Siegen gegen die jeweilige KI-Stufe sortieren.
+Partien gegen die KI ändern die ELO nicht und zählen nur, wenn sie zu Ende gespielt wurden.
 
 ### Request-Routen
 

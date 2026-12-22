@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/pmoscode/Nine-Men-s-Morris/internal/model"
 )
 
 const eloDefault = 1200 // set by the database schema
@@ -291,5 +293,48 @@ func TestRecordResult_Concurrent(t *testing.T) {
 	}
 	if wins != games {
 		t.Errorf("got %d recorded wins, want %d", wins, games)
+	}
+}
+
+func TestRecordAIResult(t *testing.T) {
+	repo, err := NewPlayerRepository(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := repo.Claim(name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, g := range []struct {
+		difficulty string
+		outcome    model.Outcome
+	}{{"easy", model.Won}, {"easy", model.Won}, {"easy", model.Drawn}, {"hard", model.Lost}} {
+		if err := repo.RecordAIResult("alice", g.difficulty, g.outcome); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.RecordAIResult("nobody", "easy", model.Won); !errors.Is(err, ErrUnknownPlayer) {
+		t.Errorf("unknown player: got %v", err)
+	}
+
+	players, err := repo.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(players) != 2 {
+		t.Fatalf("got %d players, want 2: %+v", len(players), players)
+	}
+	alice := players[0]
+	if alice.AI["easy"] != (model.Record{Wins: 2, Draws: 1}) || alice.AI["hard"] != (model.Record{Losses: 1}) || alice.AI["medium"].Games() != 0 {
+		t.Errorf("unexpected AI records: %+v", alice.AI)
+	}
+	if alice.Games() != 0 || alice.Elo != eloDefault {
+		t.Errorf("games against the AI must not count as games between players: %+v", alice)
+	}
+	if len(players[1].AI) != 0 {
+		t.Errorf("bob has not played: %+v", players[1].AI)
 	}
 }

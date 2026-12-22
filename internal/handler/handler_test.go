@@ -2,6 +2,7 @@ package handler
 
 import (
 	"compress/gzip"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/pmoscode/Nine-Men-s-Morris/internal/game"
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/hub"
+	"github.com/pmoscode/Nine-Men-s-Morris/internal/model"
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/repository"
 )
 
@@ -136,7 +139,8 @@ func TestPlayerIdentity(t *testing.T) {
 	}
 }
 
-func TestGamePageRendersBoard(t *testing.T) {
+func newTestPage(t *testing.T) *PageHandler {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	assets, err := NewAssets(os.DirFS("../.."), "static")
 	if err != nil {
@@ -149,6 +153,11 @@ func TestGamePageRendersBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return page
+}
+
+func TestGamePageRendersBoard(t *testing.T) {
+	page := newTestPage(t)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/ai", nil)
@@ -224,5 +233,124 @@ func TestAssets(t *testing.T) {
 	}
 	if _, err := assets.URL("missing.js"); err == nil {
 		t.Error("expected an error for an unknown file")
+	}
+}
+
+func highscoreFixture() []model.Player {
+	ai := func(wins, losses int) map[string]model.Record {
+		return map[string]model.Record{"hard": {Wins: wins, Losses: losses}}
+	}
+	return []model.Player{ // as returned by List: sorted by ELO
+		{Name: "ann", Elo: 1300, Record: model.Record{Wins: 5}, AI: ai(1, 0)},
+		{Name: "only-ai", Elo: 1200, AI: ai(3, 9)},
+		{Name: "idle", Elo: 1200},
+		{Name: "bob", Elo: 1180, Record: model.Record{Losses: 2}},
+		{Name: "cem", Elo: 1100, Record: model.Record{Losses: 5, Draws: 1}, AI: ai(1, 4)},
+	}
+}
+
+func TestHighscoreRanking(t *testing.T) {
+	for by, want := range map[string]struct {
+		order    string
+		complete bool
+	}{
+		"":        {"1 ann, 2 bob, 3 cem, 0 only-ai", true},
+		"unknown": {"1 ann, 2 bob, 3 cem, 0 only-ai", true},
+		"hard":    {"1 only-ai, 2 ann, 3 cem, 0 bob", true},
+		"easy":    {"0 ann, 0 bob, 0 cem, 0 only-ai", false},
+	} {
+		view := newHighscores(highscoreFixture(), by, "bob")
+		var got []string
+		for _, s := range view.Standings {
+			got = append(got, fmt.Sprintf("%d %s", s.Rank, s.Name))
+			if s.You != (s.Name == "bob") {
+				t.Errorf("by %q: wrong own row %q", by, s.Name)
+			}
+		}
+		if order := strings.Join(got, ", "); order != want.order {
+			t.Errorf("by %q: got %s, want %s", by, order, want.order)
+		}
+		if view.Complete != want.complete {
+			t.Errorf("by %q: complete = %v", by, view.Complete)
+		}
+		if first := view.Podium[1]; want.complete && (first == nil || first.Rank != 1) {
+			t.Errorf("by %q: the winner belongs in the middle, got %+v", by, first)
+		}
+	}
+}
+
+func TestPodiumTakesAWin(t *testing.T) {
+	view := newHighscores([]model.Player{
+		{Name: "ann", AI: map[string]model.Record{"easy": {Wins: 1}}},
+		{Name: "bob", AI: map[string]model.Record{"easy": {Draws: 1}}},
+		{Name: "cem", AI: map[string]model.Record{"easy": {Losses: 1}}},
+	}, "easy", "")
+	if view.Podium[1] == nil || view.Podium[0] != nil || view.Podium[2] != nil || view.Complete {
+		t.Errorf("only ann belongs on the podium: %+v", view.Podium)
+	}
+	if len(view.Standings) != 3 || view.Standings[2].Rank != 3 {
+		t.Errorf("everybody keeps their rank in the list: %+v", view.Standings)
+	}
+}
+
+func TestHighscorePageRenders(t *testing.T) {
+	page := newTestPage(t)
+	for name, players := range map[string][]model.Player{"empty": nil, "players": highscoreFixture(), "two": highscoreFixture()[:2]} {
+		for _, by := range opponents {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, "/highscores", nil)
+			page.render(c, "highscores", gin.H{"Board": newHighscores(players, by.ID, "ann")})
+			if len(c.Errors) > 0 {
+				t.Fatalf("%s by %s: %v", name, by.ID, c.Errors)
+			}
+			if got := strings.Count(w.Body.String(), `class="podium-place`); got != 3 {
+				t.Errorf("%s by %s: got %d places", name, by.ID, got)
+			}
+			if strings.Contains(w.Body.String(), "ZgotmplZ") {
+				t.Errorf("%s by %s: template rejected a value", name, by.ID)
+			}
+		}
+	}
+}
+
+func TestAIGameIsCounted(t *testing.T) {
+	repo, err := repository.NewPlayerRepository(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	if _, err := repo.Claim("ann", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, winner := range []int8{1, 1, 0, 2} {
+		s := &aiSession{
+			gs:   &game.GameState{Phase: game.PhaseOver, Winner: winner},
+			repo: repo, player: "ann", difficulty: "medium", aiPlayer: 2,
+			send: make(chan []byte, 1),
+		}
+		s.finishGame()
+		if len(s.send) != 1 {
+			t.Error("result was not announced")
+		}
+		s.player = "" // not logged in: must not fail
+		<-s.send
+		s.finishGame()
+	}
+	players, err := repo.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := players[0].AI["medium"], (model.Record{Wins: 2, Draws: 1, Losses: 1}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestParseDifficulty(t *testing.T) {
+	for value, want := range map[string]string{"easy": "easy", "hard": "hard", "": "medium", "x": "medium"} {
+		if got := parseDifficulty(value); got != want {
+			t.Errorf("%q: got %q, want %q", value, got, want)
+		}
 	}
 }

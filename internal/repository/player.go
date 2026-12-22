@@ -21,6 +21,8 @@ const eloMin = 100
 var (
 	// ErrNameTaken is returned by Claim when the name belongs to someone else.
 	ErrNameTaken = errors.New("name already taken")
+	// ErrUnknownPlayer is returned by RecordAIResult for names that are not registered.
+	ErrUnknownPlayer = errors.New("unknown player")
 	// ErrSamePlayer is returned by RecordResult when winner and loser are identical.
 	ErrSamePlayer = errors.New("winner and loser are the same player")
 )
@@ -73,6 +75,14 @@ func (r *PlayerRepository) migrate() error {
 			losses     INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		);
+		CREATE TABLE IF NOT EXISTS ai_results (
+			player_id  INTEGER NOT NULL REFERENCES players(id),
+			difficulty TEXT    NOT NULL,
+			wins       INTEGER NOT NULL DEFAULT 0,
+			draws      INTEGER NOT NULL DEFAULT 0,
+			losses     INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (player_id, difficulty)
+		) WITHOUT ROWID;
 	`)
 	if err != nil {
 		return err
@@ -210,12 +220,46 @@ func calcElo(elo, opponentElo int, score float64) int {
 	return int(math.Round(eloK * (score - expected)))
 }
 
-// List returns all players sorted by ELO desc.
+// RecordAIResult counts a finished game of a registered player against the AI.
+// These games do not affect the ELO rating.
+func (r *PlayerRepository) RecordAIResult(name, difficulty string, outcome model.Outcome) error {
+	var wins, draws, losses int
+	switch outcome {
+	case model.Won:
+		wins = 1
+	case model.Drawn:
+		draws = 1
+	case model.Lost:
+		losses = 1
+	}
+	res, err := r.db.Exec(`
+		INSERT INTO ai_results (player_id, difficulty, wins, draws, losses)
+		SELECT id, ?, ?, ?, ? FROM players WHERE name = ?
+		ON CONFLICT(player_id, difficulty) DO UPDATE SET
+			wins   = wins   + excluded.wins,
+			draws  = draws  + excluded.draws,
+			losses = losses + excluded.losses`,
+		difficulty, wins, draws, losses, name,
+	)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrUnknownPlayer
+	}
+	return nil
+}
+
+// List returns all players including their games against the AI, sorted by ELO desc.
 func (r *PlayerRepository) List() ([]model.Player, error) {
 	rows, err := r.db.Query(`
-		SELECT id, name, wins, losses, draws, elo
-		FROM players
-		ORDER BY elo DESC, wins DESC
+		SELECT p.id, p.name, p.wins, p.losses, p.draws, p.elo,
+		       a.difficulty, COALESCE(a.wins, 0), COALESCE(a.draws, 0), COALESCE(a.losses, 0)
+		FROM players p
+		LEFT JOIN ai_results a ON a.player_id = p.id
+		ORDER BY p.elo DESC, p.wins DESC, p.id
 	`)
 	if err != nil {
 		return nil, err
@@ -223,12 +267,21 @@ func (r *PlayerRepository) List() ([]model.Player, error) {
 	defer func() { _ = rows.Close() }()
 
 	var players []model.Player
-	for rows.Next() {
+	for rows.Next() { // one row per player and difficulty played
 		var p model.Player
-		if err := rows.Scan(&p.ID, &p.Name, &p.Wins, &p.Losses, &p.Draws, &p.Elo); err != nil {
+		var difficulty sql.NullString
+		var ai model.Record
+		if err := rows.Scan(&p.ID, &p.Name, &p.Wins, &p.Losses, &p.Draws, &p.Elo,
+			&difficulty, &ai.Wins, &ai.Draws, &ai.Losses); err != nil {
 			return nil, err
 		}
-		players = append(players, p)
+		if len(players) == 0 || players[len(players)-1].ID != p.ID {
+			p.AI = map[string]model.Record{}
+			players = append(players, p)
+		}
+		if difficulty.Valid {
+			players[len(players)-1].AI[difficulty.String] = ai
+		}
 	}
 	return players, rows.Err()
 }

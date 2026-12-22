@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,6 +13,7 @@ import (
 	aiengine "github.com/pmoscode/Nine-Men-s-Morris/internal/ai"
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/game"
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/model"
+	"github.com/pmoscode/Nine-Men-s-Morris/internal/repository"
 )
 
 const (
@@ -27,13 +29,15 @@ const (
 // AIWSHandler creates single-player AI game sessions over WebSocket.
 type AIWSHandler struct {
 	upgrader *websocket.Upgrader
+	repo     *repository.PlayerRepository
 	sessions *sessionLimiter
 	searches chan struct{} // bounds the number of concurrent move searches
 }
 
-func NewAIWS(upgrader *websocket.Upgrader) *AIWSHandler {
+func NewAIWS(upgrader *websocket.Upgrader, repo *repository.PlayerRepository) *AIWSHandler {
 	return &AIWSHandler{
 		upgrader: upgrader,
+		repo:     repo,
 		sessions: &sessionLimiter{
 			perIP:    map[string]int{},
 			maxTotal: maxAISessions,
@@ -45,7 +49,8 @@ func NewAIWS(upgrader *websocket.Upgrader) *AIWSHandler {
 }
 
 func (h *AIWSHandler) Handle(c *gin.Context) {
-	difficulty := c.DefaultQuery("difficulty", "medium")
+	difficulty := parseDifficulty(c.Query("difficulty"))
+	player, _ := currentPlayer(c, h.repo) // empty: play without being counted
 
 	ip := c.ClientIP()
 	if !h.sessions.acquire(ip) {
@@ -60,19 +65,30 @@ func (h *AIWSHandler) Handle(c *gin.Context) {
 	}
 
 	s := &aiSession{
-		gs:       game.NewGameState(),
-		aiPlayer: 2, // human is always player 1
-		level:    aiLevel(difficulty),
-		conn:     conn,
-		send:     make(chan []byte, 64),
-		searches: h.searches,
+		gs:         game.NewGameState(),
+		repo:       h.repo,
+		player:     player,
+		difficulty: difficulty,
+		aiPlayer:   2, // human is always player 1
+		level:      aiLevel(difficulty),
+		conn:       conn,
+		send:       make(chan []byte, 64),
+		searches:   h.searches,
 	}
 
 	go s.writePump()
 	go func() {
 		defer h.sessions.release(ip)
-		s.readPump(difficulty)
+		s.readPump()
 	}()
+}
+
+// parseDifficulty falls back to medium for unknown values.
+func parseDifficulty(value string) string {
+	if slices.Contains(model.Difficulties, value) {
+		return value
+	}
+	return "medium"
 }
 
 func aiLevel(difficulty string) aiengine.Level {
@@ -100,12 +116,15 @@ func difficultyLabel(d string) string {
 // ── AI session ────────────────────────────────────────────────────────────────
 
 type aiSession struct {
-	gs       *game.GameState
-	aiPlayer int8
-	level    aiengine.Level
-	conn     *websocket.Conn
-	send     chan []byte
-	searches chan struct{}
+	gs         *game.GameState
+	repo       *repository.PlayerRepository
+	player     string // registered name of the human, empty if unknown
+	difficulty string
+	aiPlayer   int8
+	level      aiengine.Level
+	conn       *websocket.Conn
+	send       chan []byte
+	searches   chan struct{}
 }
 
 func (s *aiSession) enqueue(msg model.ServerMessage) {
@@ -125,7 +144,20 @@ func (s *aiSession) sendState() {
 	s.enqueue(model.ServerMessage{Type: model.MsgStateUpdate, Payload: s.gs})
 }
 
-func (s *aiSession) sendGameOver() {
+// finishGame counts the game for the player and announces the result.
+func (s *aiSession) finishGame() {
+	if s.player != "" {
+		outcome := model.Won
+		switch s.gs.Winner {
+		case 0:
+			outcome = model.Drawn
+		case s.aiPlayer:
+			outcome = model.Lost
+		}
+		if err := s.repo.RecordAIResult(s.player, s.difficulty, outcome); err != nil {
+			log.Printf("record ai result: %v", err)
+		}
+	}
 	s.enqueue(model.ServerMessage{
 		Type: model.MsgGameOver,
 		Payload: model.GameOverPayload{
@@ -137,7 +169,7 @@ func (s *aiSession) sendGameOver() {
 }
 
 // readPump is the main game loop for an AI session.
-func (s *aiSession) readPump(difficulty string) {
+func (s *aiSession) readPump() {
 	defer func() { _ = s.conn.Close() }()
 
 	s.conn.SetReadLimit(512)
@@ -153,7 +185,7 @@ func (s *aiSession) readPump(difficulty string) {
 		Type: model.MsgGameStart,
 		Payload: model.GameStartPayload{
 			YourPlayer: 1,
-			Opponent:   "KI (" + difficultyLabel(difficulty) + ")",
+			Opponent:   "KI (" + difficultyLabel(s.difficulty) + ")",
 			StartedAt:  time.Now().Unix(),
 		},
 	})
@@ -234,7 +266,7 @@ func (s *aiSession) handleHumanMove(msg model.ClientMessage) {
 	s.sendState()
 
 	if s.gs.Phase == game.PhaseOver {
-		s.sendGameOver()
+		s.finishGame()
 		return
 	}
 
@@ -259,7 +291,7 @@ func (s *aiSession) handleHumanMove(msg model.ClientMessage) {
 		s.sendState()
 
 		if s.gs.Phase == game.PhaseOver {
-			s.sendGameOver()
+			s.finishGame()
 			return
 		}
 	}

@@ -72,7 +72,7 @@ func main() {
 	lobbyHandler := handler.NewLobby(h, repo)
 	upgrader := handler.NewUpgrader(envList("ALLOWED_ORIGINS"))
 	wsHandler := handler.NewWS(h, upgrader)
-	aiWSHandler := handler.NewAIWS(upgrader)
+	aiWSHandler := handler.NewAIWS(upgrader, repo)
 	hsHandler := handler.NewHighscore(repo)
 
 	r := gin.Default()

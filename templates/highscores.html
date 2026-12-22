@@ -1,50 +1,80 @@
 {{define "title"}}Mühle – Highscores{{end}}
+
+{{define "place"}}
+<li class="podium-place{{if .First}} is-first{{end}}">
+  {{if .Player}}
+  <span class="podium-stone" aria-hidden="true">{{.Rank}}</span>
+  <span class="sr-only">Place {{.Rank}}:</span>
+  <span class="podium-name" title="{{.Player.Name}}">{{.Player.Name}}</span>
+  <span class="podium-score">{{.Player.Score}} {{if .ByElo}}ELO{{else if eq .Player.Score 1}}win{{else}}wins{{end}}</span>
+  {{else}}
+  <span class="podium-hole" aria-hidden="true"></span>
+  <span class="podium-score">Place {{.Rank}} is free</span>
+  {{end}}
+</li>
+{{end}}
+
 {{define "content"}}
-<div class="max-w-2xl mx-auto px-4 py-12">
+{{with .Board}}
+<div class="max-w-5xl mx-auto px-4 py-8 sm:py-10" data-material="walnut">
 
-  <div class="mb-8 text-center">
-    <h1 class="text-3xl font-bold mb-2" style="color:#fffffe;">Highscores</h1>
-    <p style="color:#a7a9be;">Sorted by ELO</p>
-  </div>
+  <h1 class="text-3xl font-bold mb-4" style="color:#fffffe;">Highscores</h1>
 
-  <div class="glass overflow-x-auto">
-    {{if .Players}}
-    <table class="w-full text-sm">
-      <thead>
-        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
-          <th class="px-3 sm:px-5 py-3 text-left font-semibold" style="color:#a7a9be;">#</th>
-          <th class="px-3 sm:px-5 py-3 text-left font-semibold" style="color:#a7a9be;">Name</th>
-          <th class="px-3 sm:px-5 py-3 text-right font-semibold" style="color:#e8a045;">ELO</th>
-          <th class="px-3 sm:px-5 py-3 text-right font-semibold" style="color:#a7a9be;">Wins</th>
-          <th class="px-3 sm:px-5 py-3 text-right font-semibold" style="color:#a7a9be;">Draws</th>
-          <th class="px-3 sm:px-5 py-3 text-right font-semibold" style="color:#a7a9be;">Losses</th>
-          <th class="px-3 sm:px-5 py-3 text-right font-semibold" style="color:#a7a9be;">Win-Rate</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range $i, $p := .Players}}
-        <tr style="border-bottom:1px solid rgba(255,255,255,0.04);" class="hover:bg-white/[0.03] transition-colors">
-          <td class="px-3 sm:px-5 py-3 font-mono text-xs" style="color:{{if eq $i 0}}#e8a045{{else if eq $i 1}}#a7a9be{{else if eq $i 2}}#b08050{{else}}#3d3d5c{{end}};">
-            {{if eq $i 0}}🥇{{else if eq $i 1}}🥈{{else if eq $i 2}}🥉{{else}}{{add $i 1}}{{end}}
-          </td>
-          <td class="px-3 sm:px-5 py-3 font-medium" style="color:#fffffe;">{{$p.Name}}</td>
-          <td class="px-3 sm:px-5 py-3 text-right font-bold" style="color:#e8a045;">{{$p.Elo}}</td>
-          <td class="px-3 sm:px-5 py-3 text-right font-semibold" style="color:#fffffe;">{{$p.Wins}}</td>
-          <td class="px-3 sm:px-5 py-3 text-right" style="color:#a7a9be;">{{$p.Draws}}</td>
-          <td class="px-3 sm:px-5 py-3 text-right" style="color:#a7a9be;">{{$p.Losses}}</td>
-          <td class="px-3 sm:px-5 py-3 text-right font-medium" style="color:#a7a9be;">{{$p.WinRate}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-    {{else}}
-    <div class="py-16 text-center" style="color:#a7a9be;">
-      <p class="text-lg mb-2">No entries yet</p>
-      <p class="text-sm">Play a few rounds to appear here!</p>
-      <a href="/lobby" class="btn-primary inline-block mt-6">Play now</a>
-    </div>
+  <nav class="score-tabs" aria-label="Rank by games against">
+    {{range .Opponents}}
+    <a href="/highscores?by={{.ID}}" {{if eq .ID $.Board.By.ID}}aria-current="page"{{end}}>{{.Label}}</a>
     {{end}}
+  </nav>
+
+  <ol class="podium{{if .Complete}} is-complete{{end}}">
+    {{template "place" (place 2 (index .Podium 0) .ByElo)}}
+    {{template "place" (place 1 (index .Podium 1) .ByElo)}}
+    {{template "place" (place 3 (index .Podium 2) .ByElo)}}
+  </ol>
+
+  {{if .Standings}}
+  <div class="score-legend">
+    <p>{{if .ByElo}}Ranked by ELO rating from games against other players.{{else}}Ranked by wins against the {{.By.Label}}.{{end}}</p>
+    <p class="score-key" aria-hidden="true"><span class="is-won">Won</span><span class="is-drawn">Drawn</span><span class="is-lost">Lost</span></p>
   </div>
+
+  <div class="score-head score-row" aria-hidden="true">
+    <span class="score-rank"></span>
+    <span class="score-name">Player</span>
+    <span class="score-value">{{if .ByElo}}ELO{{else}}Wins{{end}}</span>
+    <span class="score-rate">Win rate</span>
+    {{range .Opponents}}<span class="score-record{{if eq .ID $.Board.By.ID}} is-selected{{end}}">{{.Label}}</span>{{end}}
+  </div>
+  <ol class="score-list">
+    {{range .Standings}}
+    <li class="score-row{{if .You}} is-you{{end}}{{if not .Rank}} is-unranked{{end}}">
+      <span class="score-rank">{{if .Rank}}{{.Rank}}{{else}}–{{end}}</span>
+      <span class="score-name"><span class="truncate" title="{{.Name}}">{{.Name}}</span>{{if .You}}<span class="score-you">You</span>{{end}}</span>
+      <span class="score-value">{{if .Rank}}{{.Score}}{{else}}–{{end}}<span class="sr-only"> {{if $.Board.ByElo}}ELO{{else}}wins{{end}},</span></span>
+      <span class="score-rate">{{.WinRate}}<span class="sr-only"> win rate</span></span>
+      {{range .Records}}
+      <span class="score-record{{if .Selected}} is-selected{{end}}">
+        <span class="score-label" aria-hidden="true">{{.Label}}</span>
+        {{if .Games}}
+        <span class="sr-only">{{.Label}}: {{.Wins}} won, {{.Draws}} drawn, {{.Losses}} lost.</span>
+        <span class="score-numbers" aria-hidden="true"><span class="is-won">{{.Wins}}</span><span class="is-drawn">{{.Draws}}</span><span class="is-lost">{{.Losses}}</span></span>
+        <span class="score-bar" aria-hidden="true"><i class="is-won" style="flex-grow:{{.Wins}}"></i><i class="is-drawn" style="flex-grow:{{.Draws}}"></i><i class="is-lost" style="flex-grow:{{.Losses}}"></i></span>
+        {{else}}
+        <span class="sr-only">{{.Label}}: no games.</span>
+        <span class="score-none" aria-hidden="true">–</span>
+        {{end}}
+      </span>
+      {{end}}
+    </li>
+    {{end}}
+  </ol>
+  {{else}}
+  <div class="py-10 text-center" style="color:#a7a9be;">
+    <p class="mb-5">Nobody has finished a game yet. Finish one and you are on the board.</p>
+    <a href="/lobby" class="btn-primary inline-block">Go to the lobby</a>
+  </div>
+  {{end}}
 
 </div>
+{{end}}
 {{end}}

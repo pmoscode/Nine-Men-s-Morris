@@ -60,7 +60,7 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 - **`internal/game/`** — Pure game logic, no I/O. `board.go` defines the 24-position layout and adjacency. `rules.go` implements `ApplyPlace`/`ApplyMove`/`ApplyRemove` and mill detection. `state.go` holds `GameState` (only value types — struct copy = deep copy) and detects draws: third repetition or `MaxQuietMoves` without a capture (`Winner` 0, reason in `Draw`).
 - **`internal/ai/`** — Iteratively deepened alpha-beta search with a transposition table. `BestMove(gs, level)` returns the best `Move`; the levels are defined in `aiLevel()` (`internal/handler/ai_ws.go`). `position.go` reimplements the rules on bitboards for speed: change it together with `internal/game/`, `TestMatchesGameRules` compares both.
 - **`internal/handler/`** — Gin handlers. `ws.go` upgrades connections and delegates to `hub.Connect`. `ai_ws.go` runs a self-contained AI session (no `Hub` involved). `lobby.go` handles room create/join/list.
-- **`internal/repository/`** — SQLite via `modernc.org/sqlite` (pure Go, no CGO). `RecordResult`/`RecordDraw` do upsert-based tracking and ELO updates. All queries share a single connection: never run a query while a transaction or `rows` is open, it would block forever. Connection settings (WAL, busy timeout) belong in `withOptions()`.
+- **`internal/repository/`** — SQLite via `modernc.org/sqlite` (pure Go, no CGO). `RecordResult`/`RecordDraw` do upsert-based tracking and ELO updates. Games against the AI are counted per difficulty in `ai_results` (`RecordAIResult`, no ELO); `wins`/`draws`/`losses` in `players` are games between players only. All queries share a single connection: never run a query while a transaction or `rows` is open, it would block forever. Connection settings (WAL, busy timeout) belong in `withOptions()`.
 
 ### WebSocket Protocol
 
@@ -88,6 +88,10 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 - `static/js/game.js` — Alpine component: connection, rules for highlighting, status texts. `renderBoard()` (via `x-effect`) passes a plain view object to the board.
 - `static/js/board.js` — draws and animates the stones, pointer/keyboard input. All 18 stones exist permanently and move between hand tray, board and the opponent's tray; `reconcile()` derives the moves by comparing states.
 - `static/css/board.css` — materials are sets of CSS variables under `[data-material=…]`. A new material needs an entry there and in `MATERIALS` in `game.js`. The 640px breakpoint must match `narrowScreen` in `board.js`.
+
+### Highscores
+
+`newHighscores()` (`internal/handler/highscore.go`) ranks the players for the selected group of games (`?by=players|easy|medium|hard`); styles are in `static/css/highscores.css`. Stylesheets must be imported in `static/css/input.css`.
 
 ### Player Identity
 
