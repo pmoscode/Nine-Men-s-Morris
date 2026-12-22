@@ -84,13 +84,14 @@ tasks:
   check:
     desc: Check formatting, run go vet, the linter and all tests
     cmds:
-      - |
-        unformatted=$(gofmt -l .)
-        if [ -n "$unformatted" ]; then
-          echo "❌ Not formatted with gofmt:" >&2
-          echo "$unformatted" >&2
-          exit 1
-        fi
+      - silent: true
+        cmd: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "❌ Not formatted with gofmt:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
       - go vet ./...
       - task: lint
       - task: test
@@ -132,6 +133,10 @@ tasks:
     silent: true
     cmds:
       - |
+        if [ "$(git branch --show-current)" != "main" ]; then
+          echo "❌ Releases are made from main." >&2
+          exit 1
+        fi
         if [ -n "$(git status --porcelain)" ]; then
           echo "❌ Working tree is not clean. Commit or stash first." >&2
           exit 1
@@ -158,7 +163,7 @@ tasks:
             PATCH=$((PATCH + 1))
           fi
           echo "v${MAJOR}.${MINOR}.${PATCH}"
-    prompt: "Version {{.LATEST_TAG}} -> {{.NEXT_TAG}} ({{.BUMP}}): upgrade dependencies, run check + tw:build, then tag + push. Continue?"
+    prompt: "Version {{.LATEST_TAG}} -> {{.NEXT_TAG}} ({{.BUMP}}): upgrade dependencies, run check + tw:build, then tag and push main + tag. Continue?"
     cmds:
       - echo "→ Preparing {{.NEXT_TAG}}"
 
@@ -176,10 +181,18 @@ tasks:
           echo "ℹ️  No dependency changes to commit."
         fi
 
+  # Pushes main and the tag together: either both arrive or neither. A tag that was
+  # not pushed is removed again, otherwise the next run would skip its version.
   _tag:push:
     internal: true
     vars: *tag-vars
     cmds:
       - git tag -a "{{.NEXT_TAG}}" -m "Release {{.NEXT_TAG}}"
-      - git push origin "{{.NEXT_TAG}}"
-      - echo "✅ Tag {{.NEXT_TAG}} created and pushed."
+      - silent: true
+        cmd: |
+          if ! git push --atomic origin main "{{.NEXT_TAG}}"; then
+            git tag -d "{{.NEXT_TAG}}"
+            echo "❌ Push failed, nothing was released." >&2
+            exit 1
+          fi
+      - echo "✅ main and tag {{.NEXT_TAG}} pushed."

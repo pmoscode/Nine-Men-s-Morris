@@ -68,7 +68,7 @@ task test          # alle Tests ausführen
 task lint          # golangci-lint ausführen
 task tidy          # go mod tidy
 task check         # Formatierung, go vet, golangci-lint und alle Tests
-task tag:patch     # Release x.y.Z+1: Abhängigkeiten aktualisieren, prüfen, dann v*-Tag erstellen und pushen
+task tag:patch     # Release x.y.Z+1: Abhängigkeiten aktualisieren, prüfen, v*-Tag erstellen, main + Tag pushen
 task tag:minor     # Release x.Y+1.0: ebenso
 ```
 
