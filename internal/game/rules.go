@@ -197,6 +197,7 @@ func ApplyMove(gs *GameState, from, to int, player int8) string {
 
 	gs.Board[from] = 0
 	gs.Board[to] = player
+	gs.Quiet++
 
 	if FormsMill(gs.Board, to, player) {
 		gs.MustRemove = true
@@ -223,6 +224,7 @@ func ApplyRemove(gs *GameState, pos int, player int8) string {
 	gs.Board[pos] = 0
 	gs.Removed[opponent-1]++
 	gs.MustRemove = false
+	gs.Quiet = 0
 
 	gs.advanceTurnAndPhase()
 	return ""
@@ -240,6 +242,9 @@ func (gs *GameState) advanceTurnAndPhase() {
 
 	if gs.Phase == PhaseMove {
 		gs.checkWinner()
+	}
+	if gs.Phase == PhaseMove {
+		gs.recordPosition()
 	}
 }
 

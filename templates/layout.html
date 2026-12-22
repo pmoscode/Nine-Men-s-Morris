@@ -5,14 +5,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{block "title" .}}Mühle{{end}}</title>
-  <link rel="stylesheet" href="/static/css/app.css">
-  <script defer src="/static/js/vendor/alpine-3.17.6.min.js"></script>
+  <link rel="icon" type="image/svg+xml" href="{{asset "favicon.svg"}}">
+  <link rel="preload" href="{{asset "fonts/inter.woff2"}}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{asset "css/app.css"}}">
+  <script defer src="{{asset "js/vendor/alpine-3.17.6.min.js"}}"></script>
   <style>
     @font-face {
       font-family: 'Inter';
       font-weight: 100 900;
       font-display: swap;
-      src: url('/static/fonts/inter.woff2') format('woff2');
+      src: url('{{asset "fonts/inter.woff2"}}') format('woff2');
     }
     body { font-family: 'Inter', sans-serif; }
     [x-cloak], .is-hidden { display: none !important; }

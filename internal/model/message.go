@@ -46,8 +46,8 @@ type RoomInfo struct {
 }
 
 type GameOverPayload struct {
-	Winner int           `json:"winner"`
-	Reason string        `json:"reason,omitempty"` // "abandoned" if the loser did not reconnect
+	Winner int           `json:"winner"`           // 0 = draw
+	Reason string        `json:"reason,omitempty"` // "abandoned" if the loser did not reconnect, or game.GameState.Draw
 	Stats  []PlayerStats `json:"stats"`
 }
 
@@ -55,6 +55,7 @@ type PlayerStats struct {
 	Name     string `json:"name"`
 	Wins     int    `json:"wins"`
 	Losses   int    `json:"losses"`
+	Draws    int    `json:"draws"`
 	Elo      int    `json:"elo"`
 	EloDelta int    `json:"eloDelta"`
 }

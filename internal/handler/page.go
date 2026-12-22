@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"bytes"
+	"compress/gzip"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -27,16 +29,16 @@ type PageHandler struct {
 	hub   *hub.Hub
 }
 
-var TemplateFuncs = template.FuncMap{
-	"add": func(a, b int) int { return a + b },
-}
-
-func NewPage(embeddedFS fs.FS, repo *repository.PlayerRepository, h *hub.Hub) (*PageHandler, error) {
+func NewPage(embeddedFS fs.FS, assets *Assets, repo *repository.PlayerRepository, h *hub.Hub) (*PageHandler, error) {
 	pages := []string{"index", "lobby", "game", "highscores", "rules"}
+	funcs := template.FuncMap{
+		"add":   func(a, b int) int { return a + b },
+		"asset": assets.URL,
+	}
 	tmpls := make(map[string]*template.Template, len(pages))
 
 	for _, name := range pages {
-		t, err := template.New("").Funcs(TemplateFuncs).ParseFS(embeddedFS,
+		t, err := template.New("").Funcs(funcs).ParseFS(embeddedFS,
 			"templates/layout.html",
 			"templates/"+name+".html",
 		)
@@ -49,12 +51,27 @@ func NewPage(embeddedFS fs.FS, repo *repository.PlayerRepository, h *hub.Hub) (*
 }
 
 func (h *PageHandler) render(c *gin.Context, page string, data gin.H) {
-	t := h.tmpls[page]
-	c.Status(http.StatusOK)
-	c.Header("Content-Type", "text/html; charset=utf-8")
-	if err := t.ExecuteTemplate(c.Writer, "layout", data); err != nil {
+	// Render completely before sending, so an error never yields half a page.
+	var html bytes.Buffer
+	if err := h.tmpls[page].ExecuteTemplate(&html, "layout", data); err != nil {
 		_ = c.Error(err)
+		c.Status(http.StatusInternalServerError)
+		return
 	}
+
+	// Pages contain the player's name and room token.
+	c.Header("Cache-Control", "private, no-cache")
+	c.Header("Content-Type", "text/html; charset=utf-8")
+	c.Header("Vary", "Accept-Encoding")
+	c.Status(http.StatusOK)
+	if !acceptsGzip(c.Request) {
+		_, _ = c.Writer.Write(html.Bytes())
+		return
+	}
+	c.Header("Content-Encoding", "gzip")
+	w := gzip.NewWriter(c.Writer)
+	_, _ = w.Write(html.Bytes())
+	_ = w.Close()
 }
 
 func (h *PageHandler) Index(c *gin.Context) {

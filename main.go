@@ -2,7 +2,6 @@ package main
 
 import (
 	"embed"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -58,7 +57,14 @@ func main() {
 
 	h := hub.New(repo)
 
-	pageHandler, err := handler.NewPage(embeddedFiles, repo, h)
+	assets, err := handler.NewAssets(embeddedFiles, "static")
+	if err != nil {
+		log.Fatalf("static files: %v", err)
+	}
+	if _, err := assets.URL("css/app.css"); err != nil {
+		log.Fatalf("%v – run \"task tw:build\" before building", err)
+	}
+	pageHandler, err := handler.NewPage(embeddedFiles, assets, repo, h)
 	if err != nil {
 		log.Fatalf("template init: %v", err)
 	}
@@ -76,12 +82,8 @@ func main() {
 
 	r.Use(handler.SecurityHeaders())
 
-	// Static files from embedded FS
-	staticSubFS, err := fs.Sub(embeddedFiles, "static")
-	if err != nil {
-		log.Fatalf("static fs: %v", err)
-	}
-	r.StaticFS("/static", http.FS(staticSubFS))
+	r.GET("/static/*filepath", assets.Serve)
+	r.HEAD("/static/*filepath", assets.Serve)
 
 	// Pages
 	r.GET("/", pageHandler.Index)

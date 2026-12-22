@@ -2,14 +2,19 @@ package repository
 
 import (
 	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
 	"testing"
 )
+
+const eloDefault = 1200 // set by the database schema
 
 // ── calcElo ───────────────────────────────────────────────────────────────────
 
 func TestCalcElo_EqualRatings(t *testing.T) {
 	// Both at 1200: expected = 0.5 → delta = round(32 * 0.5) = 16
-	wDelta, lDelta := calcElo(1200, 1200)
+	wDelta, lDelta := calcElo(1200, 1200, 1), calcElo(1200, 1200, 0)
 	if wDelta != 16 {
 		t.Errorf("expected winner delta 16, got %d", wDelta)
 	}
@@ -20,7 +25,7 @@ func TestCalcElo_EqualRatings(t *testing.T) {
 
 func TestCalcElo_HigherRatedWins(t *testing.T) {
 	// Higher rated (1500) beats lower (1200): expected ≈ 0.849 → delta ≈ 5
-	wDelta, lDelta := calcElo(1500, 1200)
+	wDelta, lDelta := calcElo(1500, 1200, 1), calcElo(1200, 1500, 0)
 	if wDelta != 5 {
 		t.Errorf("expected winner delta 5, got %d", wDelta)
 	}
@@ -31,7 +36,7 @@ func TestCalcElo_HigherRatedWins(t *testing.T) {
 
 func TestCalcElo_LowerRatedWins(t *testing.T) {
 	// Lower rated (1000) beats higher (1400): expected ≈ 0.091 → delta ≈ 29
-	wDelta, lDelta := calcElo(1000, 1400)
+	wDelta, lDelta := calcElo(1000, 1400, 1), calcElo(1400, 1000, 0)
 	if wDelta != 29 {
 		t.Errorf("expected winner delta 29, got %d", wDelta)
 	}
@@ -41,7 +46,7 @@ func TestCalcElo_LowerRatedWins(t *testing.T) {
 }
 
 func TestCalcElo_DeltasAreSymmetric(t *testing.T) {
-	wDelta, lDelta := calcElo(1200, 1200)
+	wDelta, lDelta := calcElo(1200, 1200, 1), calcElo(1200, 1200, 0)
 	if wDelta != -lDelta {
 		t.Errorf("deltas should be symmetric: %d vs %d", wDelta, lDelta)
 	}
@@ -211,5 +216,80 @@ func TestClaim_LegacyPlayerKeepsStats(t *testing.T) {
 	}
 	if _, err := repo.Claim("old", ""); !errors.Is(err, ErrNameTaken) {
 		t.Errorf("second claim: expected ErrNameTaken, got %v", err)
+	}
+}
+
+func TestRecordResult_ReportsClampedDelta(t *testing.T) {
+	repo, err := NewPlayerRepository(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if _, err := repo.db.Exec(`INSERT INTO players (name, elo) VALUES ('low', 105)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.db.Exec(`INSERT INTO players (name, elo) VALUES ('peer', 105)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, delta, err := repo.RecordResult("peer", "low"); err != nil || delta != -5 {
+		t.Errorf("got %d, %v, want -5", delta, err)
+	}
+}
+
+func TestRecordDraw(t *testing.T) {
+	repo, err := NewPlayerRepository(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if _, err := repo.db.Exec(`INSERT INTO players (name, elo) VALUES ('strong', 1400)`); err != nil {
+		t.Fatal(err)
+	}
+
+	strong, weak, err := repo.RecordDraw("strong", "weak")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strong >= 0 || weak != -strong {
+		t.Errorf("the weaker player should gain what the stronger one loses, got %d and %d", strong, weak)
+	}
+	p, err := repo.Get("strong")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Draws != 1 || p.Wins != 0 || p.Losses != 0 || p.Elo != 1400+strong {
+		t.Errorf("unexpected record: %+v", p)
+	}
+}
+
+// Games end at the same time on a busy server; no result may get lost.
+func TestRecordResult_Concurrent(t *testing.T) {
+	repo, err := NewPlayerRepository(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+
+	const games = 100
+	var wg sync.WaitGroup
+	for i := range games {
+		wg.Go(func() {
+			if _, _, err := repo.RecordResult(fmt.Sprintf("a%d", i%5), fmt.Sprintf("b%d", i%5)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+
+	players, err := repo.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wins := 0
+	for _, p := range players {
+		wins += p.Wins
+	}
+	if wins != games {
+		t.Errorf("got %d recorded wins, want %d", wins, games)
 	}
 }

@@ -45,6 +45,8 @@ var embeddedFiles embed.FS
 ```
 This means `static/css/app.css` must exist before `go build`.
 
+`handler.Assets` serves `static/` from memory (gzip, `ETag`). Always reference files in templates with `{{asset "js/game.js"}}`: it adds a content hash, which lets browsers cache them for good.
+
 ### Request Lifecycle
 
 ```
@@ -52,10 +54,10 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 ```
 
 - **`internal/hub/`** — In-memory room registry (`Hub`, mutex-protected map). A `Room` holds two `Client` pointers, game state, and spectator list. All concurrent access is guarded by `hub.mu` (RWMutex) for the map and `room.mu` (Mutex) for per-room state.
-- **`internal/game/`** — Pure game logic, no I/O. `board.go` defines the 24-position layout and adjacency. `rules.go` implements `ApplyPlace`/`ApplyMove`/`ApplyRemove` and mill detection. `state.go` holds `GameState` (only value types — struct copy = deep copy).
-- **`internal/ai/`** — Minimax with alpha-beta pruning. `BestMove(gs, aiPlayer, depth, easy)` returns the best `Move`. Easy mode randomises 40% of choices; depth 2/4/6 maps to easy/medium/hard.
+- **`internal/game/`** — Pure game logic, no I/O. `board.go` defines the 24-position layout and adjacency. `rules.go` implements `ApplyPlace`/`ApplyMove`/`ApplyRemove` and mill detection. `state.go` holds `GameState` (only value types — struct copy = deep copy) and detects draws: third repetition or `MaxQuietMoves` without a capture (`Winner` 0, reason in `Draw`).
+- **`internal/ai/`** — Iteratively deepened alpha-beta search with a transposition table. `BestMove(gs, level)` returns the best `Move`; the levels are defined in `aiLevel()` (`internal/handler/ai_ws.go`). `position.go` reimplements the rules on bitboards for speed: change it together with `internal/game/`, `TestMatchesGameRules` compares both.
 - **`internal/handler/`** — Gin handlers. `ws.go` upgrades connections and delegates to `hub.Connect`. `ai_ws.go` runs a self-contained AI session (no `Hub` involved). `lobby.go` handles room create/join/list.
-- **`internal/repository/`** — SQLite via `modernc.org/sqlite` (pure Go, no CGO). `RecordResult` does upsert-based win/loss tracking and ELO updates.
+- **`internal/repository/`** — SQLite via `modernc.org/sqlite` (pure Go, no CGO). `RecordResult`/`RecordDraw` do upsert-based tracking and ELO updates. All queries share a single connection: never run a query while a transaction or `rows` is open, it would block forever. Connection settings (WAL, busy timeout) belong in `withOptions()`.
 
 ### WebSocket Protocol
 
@@ -102,7 +104,7 @@ If a player disconnects mid-game, the hub starts a 60-second grace timer. Reconn
 
 | Layer | Technology |
 |---|---|
-| Backend | Go 1.23, Gin, gorilla/websocket |
+| Backend | Go 1.27, Gin, gorilla/websocket |
 | Database | SQLite via `modernc.org/sqlite` (no CGO) |
 | Templating | `html/template` + `embed.FS` |
 | CSS | TailwindCSS 4 (local standalone binary) |

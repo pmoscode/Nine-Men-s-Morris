@@ -374,3 +374,41 @@ func TestSpectatorsJoinDuringMoves(t *testing.T) {
 	}
 	<-done
 }
+
+func TestDrawIsRatedForBoth(t *testing.T) {
+	t.Parallel()
+	m := startMatch(t, "alice", "bob", nil)
+
+	// Skip the placement phase.
+	m.h.mu.RLock()
+	for _, room := range m.h.rooms {
+		room.mu.Lock()
+		room.Game.Phase = game.PhaseMove
+		room.Game.ToPlace = [2]int{}
+		for i, v := range map[int]int8{0: 1, 3: 1, 12: 1, 22: 1, 5: 2, 8: 2, 18: 2, 15: 2} {
+			room.Game.Board[i] = v
+		}
+		room.mu.Unlock()
+	}
+	m.h.mu.RUnlock()
+
+	// Both players move back and forth until the position occurs a third time.
+	moves := [][3]int{{0, 0, 1}, {1, 5, 6}, {0, 1, 0}, {1, 6, 5}}
+	for i := range 9 {
+		mv := moves[i%4]
+		send(t, m.players[mv[0]], map[string]any{"type": "move", "from": mv[1], "to": mv[2]})
+		for _, conn := range m.players {
+			next(t, conn, "state_update")
+		}
+	}
+
+	over := decode[gameOver](t, next(t, m.players[1], "game_over"))
+	if over.Winner != 0 || over.Reason != game.DrawRepetition || len(over.Stats) != 2 {
+		t.Errorf("unexpected result: %+v", over)
+	}
+	for _, name := range []string{"alice", "bob"} {
+		if p, _ := m.h.repo.Get(name); p == nil || p.Draws != 1 || p.Wins+p.Losses != 0 {
+			t.Errorf("draw not recorded for %s: %+v", name, p)
+		}
+	}
+}

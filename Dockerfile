@@ -23,7 +23,7 @@ WORKDIR /app
 RUN apk add --no-cache su-exec && adduser -D -H app
 COPY --from=builder /app/muehle /app/docker-entrypoint.sh ./
 ARG PORT=8080
-ENV PORT=${PORT}
+ENV PORT=${PORT} GIN_MODE=release
 EXPOSE ${PORT}
 ENTRYPOINT ["./docker-entrypoint.sh"]
 CMD ["./muehle"]

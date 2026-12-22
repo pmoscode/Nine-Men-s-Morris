@@ -17,6 +17,7 @@ import (
 const (
 	aiWriteWait  = 10 * time.Second
 	aiPongWait   = 60 * time.Second
+	aiMoveTime   = 450 * time.Millisecond // minimum, so the player can follow the moves
 	aiPingPeriod = (aiPongWait * 9) / 10
 
 	maxAISessions      = 200
@@ -45,7 +46,6 @@ func NewAIWS(upgrader *websocket.Upgrader) *AIWSHandler {
 
 func (h *AIWSHandler) Handle(c *gin.Context) {
 	difficulty := c.DefaultQuery("difficulty", "medium")
-	depth, easy := difficultySettings(difficulty)
 
 	ip := c.ClientIP()
 	if !h.sessions.acquire(ip) {
@@ -62,8 +62,7 @@ func (h *AIWSHandler) Handle(c *gin.Context) {
 	s := &aiSession{
 		gs:       game.NewGameState(),
 		aiPlayer: 2, // human is always player 1
-		depth:    depth,
-		easy:     easy,
+		level:    aiLevel(difficulty),
 		conn:     conn,
 		send:     make(chan []byte, 64),
 		searches: h.searches,
@@ -76,14 +75,14 @@ func (h *AIWSHandler) Handle(c *gin.Context) {
 	}()
 }
 
-func difficultySettings(d string) (depth int, easy bool) {
-	switch d {
+func aiLevel(difficulty string) aiengine.Level {
+	switch difficulty {
 	case "easy":
-		return 2, true
+		return aiengine.Level{Depth: 2, Blunder: 0.4}
 	case "hard":
-		return 6, false
+		return aiengine.Level{Depth: 20, Time: 300 * time.Millisecond}
 	default: // medium
-		return 4, false
+		return aiengine.Level{Depth: 3}
 	}
 }
 
@@ -103,8 +102,7 @@ func difficultyLabel(d string) string {
 type aiSession struct {
 	gs       *game.GameState
 	aiPlayer int8
-	depth    int
-	easy     bool
+	level    aiengine.Level
 	conn     *websocket.Conn
 	send     chan []byte
 	searches chan struct{}
@@ -132,6 +130,7 @@ func (s *aiSession) sendGameOver() {
 		Type: model.MsgGameOver,
 		Payload: model.GameOverPayload{
 			Winner: int(s.gs.Winner),
+			Reason: s.gs.Draw,
 			Stats:  []model.PlayerStats{},
 		},
 	})
@@ -237,11 +236,12 @@ func (s *aiSession) handleHumanMove(msg model.ClientMessage) {
 	// Let the AI respond for as long as it is its turn
 	// (handles the case where the AI closes a mill and must also remove).
 	for s.gs.Phase != game.PhaseOver && s.gs.Turn == s.aiPlayer {
-		time.Sleep(450 * time.Millisecond)
-
+		start := time.Now()
 		s.searches <- struct{}{}
-		move := aiengine.BestMove(s.gs, s.aiPlayer, s.depth, s.easy)
+		move := aiengine.BestMove(s.gs, s.level)
 		<-s.searches
+		time.Sleep(aiMoveTime - time.Since(start))
+
 		switch move.Type {
 		case "place":
 			game.ApplyPlace(s.gs, move.Pos, s.aiPlayer)

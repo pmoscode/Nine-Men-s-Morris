@@ -43,6 +43,10 @@ function mkSounds(isMuted) {
       tone(784,  'sine', 0.16, 0.14, 0.30);
       tone(1047, 'sine', 0.22, 0.5,  0.45);
     },
+    draw() {
+      tone(392, 'sine', 0.16, 0.2);
+      tone(392, 'sine', 0.16, 0.4, 0.22);
+    },
     lose() {
       tone(392, 'sine', 0.16, 0.2);
       tone(349, 'sine', 0.16, 0.2, 0.22);
@@ -100,8 +104,8 @@ function muehleGame() {
     statusMsg: '',
     gameOverStats: [],
     myWon: false,
-    winner: 0,          // 1 or 2 once the game is over
-    overReason: '',     // 'abandoned' if the loser did not come back
+    winner: 0,          // 1 or 2 once the game is over, 0 = draw
+    overReason: '',     // 'abandoned' if the loser did not come back; 'repetition' or 'quiet' for a draw
     abandonReason: '',  // opponent | connection | gone | replaced
     opponentGone: false,
     reconnecting: false,
@@ -205,16 +209,20 @@ function muehleGame() {
 
     get resultIcon() {
       if (this.phase === 'abandoned') return '🚪';
+      if (this.winner === 0) return '🤝';
       if (this.spectator) return '🏁';
       return this.myWon ? '🏆' : '💀';
     },
 
     get overTitle() {
+      if (this.winner === 0) return 'Draw';
       if (this.spectator) return `${this.playerNames[this.winner - 1] || 'Player ' + this.winner} won`;
       return this.myWon ? 'You won!' : 'Defeat';
     },
 
     get overText() {
+      if (this.overReason === 'repetition') return 'The same position occurred three times';
+      if (this.overReason === 'quiet') return '50 moves without a capture';
       if (this.overReason === 'abandoned') {
         return this.spectator ? 'The opponent left the game' : 'Your opponent left the game';
       }
@@ -274,7 +282,10 @@ function muehleGame() {
           this.gameOverStats = msg.payload.stats || [];
           this.phase = 'over';
           this._stopTimer();
-          if (this._sounds) setTimeout(() => this._sounds[this.myWon || this.spectator ? 'win' : 'lose'](), 200);
+          if (this._sounds) {
+            const sound = this.winner === 0 ? 'draw' : this.myWon || this.spectator ? 'win' : 'lose';
+            setTimeout(() => this._sounds[sound](), 200);
+          }
           break;
 
         case 'error':

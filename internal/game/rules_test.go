@@ -355,3 +355,70 @@ func TestValidMoves_FlyingPhase(t *testing.T) {
 		t.Errorf("expected 48 flying moves, got %d", len(moves))
 	}
 }
+
+// ── draws ─────────────────────────────────────────────────────────────────────
+
+// quietState has no mill within reach of the moves used below; player 1 moves.
+func quietState() *game.GameState {
+	gs := game.NewGameState()
+	gs.Phase = game.PhaseMove
+	gs.ToPlace = [2]int{}
+	for _, p := range []int{0, 3, 12, 22} {
+		gs.Board[p] = 1
+	}
+	for _, p := range []int{5, 8, 18, 15} {
+		gs.Board[p] = 2
+	}
+	return gs
+}
+
+func mustMove(t *testing.T, gs *game.GameState, from, to int) {
+	t.Helper()
+	if err := game.ApplyMove(gs, from, to, gs.Turn); err != "" {
+		t.Fatalf("%d → %d: %s", from, to, err)
+	}
+}
+
+func TestDraw_ThirdRepetition(t *testing.T) {
+	gs := quietState()
+	cycle := [][2]int{{0, 1}, {5, 6}, {1, 0}, {6, 5}}
+	for i := range 8 {
+		mustMove(t, gs, cycle[i%4][0], cycle[i%4][1])
+	}
+	if gs.Phase != game.PhaseMove {
+		t.Fatalf("game ended too early: %+v", gs)
+	}
+	mustMove(t, gs, 0, 1) // occurs for the third time
+	if gs.Phase != game.PhaseOver || gs.Draw != game.DrawRepetition || gs.Winner != 0 {
+		t.Errorf("expected a draw, got phase %d, draw %q, winner %d", gs.Phase, gs.Draw, gs.Winner)
+	}
+}
+
+func TestDraw_QuietMoves(t *testing.T) {
+	gs := quietState()
+	gs.Quiet = game.MaxQuietMoves - 2
+	mustMove(t, gs, 0, 1)
+	if gs.Phase != game.PhaseMove {
+		t.Fatal("game ended one move too early")
+	}
+	mustMove(t, gs, 5, 6)
+	if gs.Phase != game.PhaseOver || gs.Draw != game.DrawQuiet {
+		t.Errorf("expected a draw, got phase %d, draw %q", gs.Phase, gs.Draw)
+	}
+}
+
+func TestDraw_CaptureResetsCounter(t *testing.T) {
+	gs := quietState()
+	gs.Board[1], gs.Board[22] = 1, 0 // 3 → 2 closes 0-1-2
+	gs.Quiet = game.MaxQuietMoves - 1
+	mustMove(t, gs, 3, 2)
+	if !gs.MustRemove || gs.RecentPositions() != nil {
+		t.Fatalf("expected a pending removal, got %+v", gs)
+	}
+	if err := game.ApplyRemove(gs, 5, 1); err != "" {
+		t.Fatal(err)
+	}
+	if gs.Phase != game.PhaseMove || gs.Quiet != 0 || len(gs.RecentPositions()) != 1 {
+		t.Errorf("counter not reset: %+v", gs)
+	}
+}

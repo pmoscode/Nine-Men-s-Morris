@@ -7,13 +7,14 @@ persistente SQLite-Highscore-Datenbank und Revanche-Funktion.
 ## Features
 
 - **Mehrspieler** – Raum erstellen, Link teilen, per WebSocket in Echtzeit spielen
-- **Einzelspieler vs. KI** – Minimax mit Alpha-Beta-Pruning, drei Schwierigkeitsgrade (Leicht/Mittel/Schwer)
+- **Einzelspieler vs. KI** – Alpha-Beta-Suche, drei Schwierigkeitsgrade (Leicht/Mittel/Schwer); „Schwer“ rechnet bis zu 0,3 s pro Zug
 - **Zuschauermodus** – laufenden Partien live zusehen
 - **Wiederverbindung** – bei Verbindungsabbruch 60 Sekunden Kulanzzeit zum Reconnect
 - **Revanche** – nach Spielende direkt eine neue Partie gegen denselben Gegner starten
 - **Räumliches Spielbrett** – drei Materialien (Nussbaum, Schiefer, Nacht), wahlweise geneigt, animierte Steine, per
   Tastatur spielbar (Pfeiltasten, Enter, Esc)
-- **Highscores** – persistente Sieg-/Niederlage- und ELO-Statistik pro Spielername (SQLite)
+- **Remis** – bei dreimal gleicher Stellung oder nach 50 Zügen ohne Schlagen
+- **Highscores** – persistente Sieg-/Remis-/Niederlage- und ELO-Statistik pro Spielername (SQLite)
 - **Self-contained** – Templates, CSS, JS und Schrift sind zur Build-Zeit ins Go-Binary eingebettet, kein externes
   Dateisystem nötig; der Browser lädt nichts von Drittanbietern
 
@@ -127,12 +128,13 @@ HTTP/WebSocket → Gin-Router (main.go) → Handler (internal/handler/) → Hub 
 - **`internal/game/`** – Reine Spiellogik, keine I/O. `board.go` definiert das 24-Felder-Layout und die
   Nachbarschaftsbeziehungen. `rules.go` implementiert `ApplyPlace`/`ApplyMove`/`ApplyRemove` sowie die Mühlenerkennung.
   `state.go` enthält `GameState` (nur Value-Types – eine Struct-Kopie ist damit eine Deep-Copy).
-- **`internal/ai/`** – Minimax mit Alpha-Beta-Pruning. `BestMove(gs, aiPlayer, depth, easy)` liefert den besten `Move`.
-  Der Easy-Modus würfelt 40 % der Züge zufällig aus; Tiefe 2/4/6 entspricht Leicht/Mittel/Schwer.
+- **`internal/ai/`** – Alpha-Beta-Suche mit iterativer Vertiefung und Stellungstabelle. `BestMove(gs, level)` liefert den
+  besten `Move`. Leicht würfelt 40 % der Züge aus und rechnet sonst 2 Züge voraus, Mittel 3, Schwer so weit, wie es in
+  0,3 s kommt (`aiLevel()` in `ai_ws.go`).
 - **`internal/handler/`** – Gin-Handler. `ws.go` führt das WebSocket-Upgrade durch und delegiert an `hub.Connect`.
   `ai_ws.go` betreibt eine eigenständige KI-Session (ohne `Hub`). `lobby.go` behandelt Raum-Erstellung/-Beitritt/-Liste.
 - **`internal/repository/`** – SQLite via `modernc.org/sqlite`. `RecordResult` führt Upsert-basiertes
-  Sieg-/Niederlage-Tracking und ELO-Updates durch (Standard-ELO mit K=32, Startwert 1200, Untergrenze 100).
+  Sieg-/Remis-/Niederlage-Tracking und ELO-Updates durch (Standard-ELO mit K=32, Startwert 1200, Untergrenze 100).
 
 Datenbank-Schema (`players`-Tabelle):
 

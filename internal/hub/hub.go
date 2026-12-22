@@ -430,29 +430,40 @@ func (h *Hub) graceExpired(room *Room, slot, gen int) {
 // room.mu must be held by caller.
 func (h *Hub) finishGame(room *Room, reason string) {
 	gs := room.Game
-	winnerIdx := gs.Winner - 1
-	loserIdx := 1 - winnerIdx
-
-	winnerName := room.PlayerNames[winnerIdx]
-	loserName := room.PlayerNames[loserIdx]
-
+	if gs.Draw != "" {
+		reason = gs.Draw
+	}
 	payload := &model.GameOverPayload{
 		Winner: int(gs.Winner),
 		Reason: reason,
 		Stats:  []model.PlayerStats{},
 	}
 
+	// The winner comes first; in a draw the order does not matter.
+	first, second := room.PlayerNames[0], room.PlayerNames[1]
+	if gs.Winner == 2 {
+		first, second = second, first
+	}
 	// Games against oneself are playable but not rated.
-	if winnerName != loserName {
-		winnerDelta, loserDelta, err := h.repo.RecordResult(winnerName, loserName)
+	if first != second {
+		record := h.repo.RecordResult
+		if gs.Winner == 0 {
+			record = h.repo.RecordDraw
+		}
+		firstDelta, secondDelta, err := record(first, second)
 		if err != nil {
 			log.Printf("record result error: %v", err)
 		}
-		if winner, _ := h.repo.Get(winnerName); winner != nil {
-			payload.Stats = append(payload.Stats, model.PlayerStats{Name: winner.Name, Wins: winner.Wins, Losses: winner.Losses, Elo: winner.Elo, EloDelta: winnerDelta})
-		}
-		if loser, _ := h.repo.Get(loserName); loser != nil {
-			payload.Stats = append(payload.Stats, model.PlayerStats{Name: loser.Name, Wins: loser.Wins, Losses: loser.Losses, Elo: loser.Elo, EloDelta: loserDelta})
+		for _, p := range []struct {
+			name  string
+			delta int
+		}{{first, firstDelta}, {second, secondDelta}} {
+			if player, _ := h.repo.Get(p.name); player != nil {
+				payload.Stats = append(payload.Stats, model.PlayerStats{
+					Name: player.Name, Wins: player.Wins, Losses: player.Losses, Draws: player.Draws,
+					Elo: player.Elo, EloDelta: p.delta,
+				})
+			}
 		}
 	}
 	room.result = payload
