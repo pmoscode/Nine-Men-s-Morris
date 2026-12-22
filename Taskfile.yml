@@ -69,6 +69,117 @@ tasks:
       - go mod tidy
 
   lint:
-    desc: Run linter (requires golangci-lint)
+    desc: Run linter
+    deps: [lint:install]
     cmds:
       - golangci-lint run
+
+  lint:install:
+    desc: Install golangci-lint
+    cmds:
+      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+    status:
+      - command -v golangci-lint
+
+  check:
+    desc: Check formatting, run go vet, the linter and all tests
+    cmds:
+      - |
+        unformatted=$(gofmt -l .)
+        if [ -n "$unformatted" ]; then
+          echo "❌ Not formatted with gofmt:" >&2
+          echo "$unformatted" >&2
+          exit 1
+        fi
+      - go vet ./...
+      - task: lint
+      - task: test
+
+  # ==================== Release tagging ====================
+  # Pushing a v* tag builds and publishes the Docker image (.github/workflows/publish.yml).
+  tag:patch:
+    desc: "Create a patch release tag (x.y.Z+1): upgrade dependencies, check, build CSS, then tag + push"
+    cmds:
+      - task: _tag:release
+        vars:
+          BUMP: patch
+
+  tag:minor:
+    desc: "Create a minor release tag (x.Y+1.0): upgrade dependencies, check, build CSS, then tag + push"
+    cmds:
+      - task: _tag:release
+        vars:
+          BUMP: minor
+
+  _tag:release:
+    internal: true
+    cmds:
+      - task: _tag:preflight
+      - task: _tag:confirm
+        vars:
+          BUMP: '{{.BUMP}}'
+      - task: upgrade
+      - task: tidy
+      - task: check
+      - task: tw:build
+      - task: _tag:commit-deps
+      - task: _tag:push
+        vars:
+          BUMP: '{{.BUMP}}'
+
+  _tag:preflight:
+    internal: true
+    silent: true
+    cmds:
+      - |
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "❌ Working tree is not clean. Commit or stash first." >&2
+          exit 1
+        fi
+
+  # Shows the resulting version and asks before anything is changed.
+  _tag:confirm:
+    internal: true
+    silent: true
+    vars: &tag-vars
+      LATEST_TAG:
+        sh: git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo "v0.0.0"
+      NEXT_TAG:
+        sh: |
+          LATEST="{{.LATEST_TAG}}"
+          LATEST="${LATEST#v}"
+          MAJOR=$(echo "$LATEST" | cut -d. -f1)
+          MINOR=$(echo "$LATEST" | cut -d. -f2)
+          PATCH=$(echo "$LATEST" | cut -d. -f3)
+          if [ "{{.BUMP}}" = "minor" ]; then
+            MINOR=$((MINOR + 1))
+            PATCH=0
+          else
+            PATCH=$((PATCH + 1))
+          fi
+          echo "v${MAJOR}.${MINOR}.${PATCH}"
+    prompt: "Version {{.LATEST_TAG}} -> {{.NEXT_TAG}} ({{.BUMP}}): upgrade dependencies, run check + tw:build, then tag + push. Continue?"
+    cmds:
+      - echo "→ Preparing {{.NEXT_TAG}}"
+
+  # Commits go.mod/go.sum if the upgrade changed them.
+  _tag:commit-deps:
+    internal: true
+    silent: true
+    cmds:
+      - |
+        if ! git diff --quiet -- go.mod go.sum; then
+          git add go.mod go.sum
+          git commit -m "chore(deps): update dependencies"
+          echo "✅ Dependency update committed."
+        else
+          echo "ℹ️  No dependency changes to commit."
+        fi
+
+  _tag:push:
+    internal: true
+    vars: *tag-vars
+    cmds:
+      - git tag -a "{{.NEXT_TAG}}" -m "Release {{.NEXT_TAG}}"
+      - git push origin "{{.NEXT_TAG}}"
+      - echo "✅ Tag {{.NEXT_TAG}} created and pushed."

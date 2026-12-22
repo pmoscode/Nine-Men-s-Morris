@@ -138,13 +138,14 @@ func (s *aiSession) sendGameOver() {
 
 // readPump is the main game loop for an AI session.
 func (s *aiSession) readPump(difficulty string) {
-	defer s.conn.Close()
+	defer func() { _ = s.conn.Close() }()
 
 	s.conn.SetReadLimit(512)
-	s.conn.SetReadDeadline(time.Now().Add(aiPongWait))
+	if err := s.conn.SetReadDeadline(time.Now().Add(aiPongWait)); err != nil {
+		return
+	}
 	s.conn.SetPongHandler(func(string) error {
-		s.conn.SetReadDeadline(time.Now().Add(aiPongWait))
-		return nil
+		return s.conn.SetReadDeadline(time.Now().Add(aiPongWait))
 	})
 
 	// Send game start immediately — no waiting for a second player.
@@ -181,21 +182,25 @@ func (s *aiSession) writePump() {
 	ticker := time.NewTicker(aiPingPeriod)
 	defer func() {
 		ticker.Stop()
-		s.conn.Close()
+		_ = s.conn.Close()
 	}()
 	for {
 		select {
 		case data, ok := <-s.send:
-			s.conn.SetWriteDeadline(time.Now().Add(aiWriteWait))
+			if err := s.conn.SetWriteDeadline(time.Now().Add(aiWriteWait)); err != nil {
+				return
+			}
 			if !ok {
-				s.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				_ = s.conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
 			if err := s.conn.WriteMessage(websocket.TextMessage, data); err != nil {
 				return
 			}
 		case <-ticker.C:
-			s.conn.SetWriteDeadline(time.Now().Add(aiWriteWait))
+			if err := s.conn.SetWriteDeadline(time.Now().Add(aiWriteWait)); err != nil {
+				return
+			}
 			if err := s.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}

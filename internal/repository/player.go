@@ -164,7 +164,7 @@ func (r *PlayerRepository) record(a, b string, score float64) (deltaA, deltaB in
 	if err != nil {
 		return 0, 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // no effect after Commit
 
 	elo := map[string]int{}
 	for _, name := range []string{a, b} {
@@ -220,7 +220,7 @@ func (r *PlayerRepository) List() ([]model.Player, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var players []model.Player
 	for rows.Next() {

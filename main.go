@@ -53,7 +53,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("db init: %v", err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	h := hub.New(repo)
 

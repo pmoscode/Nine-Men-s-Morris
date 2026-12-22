@@ -99,7 +99,7 @@ func TestPlayerIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 	lobby := NewLobby(hub.New(repo), repo)
 	r := gin.New()
 	r.POST("/register", lobby.Register)

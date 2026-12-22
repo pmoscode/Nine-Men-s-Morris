@@ -59,7 +59,7 @@ func TestRecordResult_UpdatesWinsLossesAndElo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open in-memory db: %v", err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	if _, err := repo.Claim("alice", ""); err != nil {
 		t.Fatalf("claim alice: %v", err)
@@ -109,7 +109,7 @@ func TestRecordResult_EloFloorAt100(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open in-memory db: %v", err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	// Force bob to a very low ELO (just above the floor) by directly inserting.
 	if _, err := repo.db.Exec(
@@ -141,7 +141,7 @@ func TestRecordResult_AutoCreatesUnknownPlayers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open in-memory db: %v", err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	// Neither player exists yet — RecordResult should create them.
 	if _, _, err := repo.RecordResult("new1", "new2"); err != nil {
@@ -159,7 +159,7 @@ func TestRecordResult_RejectsSamePlayer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open in-memory db: %v", err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	if _, _, err := repo.RecordResult("alice", "alice"); !errors.Is(err, ErrSamePlayer) {
 		t.Errorf("expected ErrSamePlayer, got %v", err)
@@ -173,7 +173,7 @@ func TestClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open in-memory db: %v", err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	token, err := repo.Claim("alice", "")
 	if err != nil || token == "" {
@@ -200,7 +200,7 @@ func TestClaim_LegacyPlayerKeepsStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open in-memory db: %v", err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	if _, err := repo.db.Exec(`INSERT INTO players (name, elo, wins) VALUES ('old', 1350, 7)`); err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestRecordResult_ReportsClampedDelta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 	if _, err := repo.db.Exec(`INSERT INTO players (name, elo) VALUES ('low', 105)`); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestRecordDraw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 	if _, err := repo.db.Exec(`INSERT INTO players (name, elo) VALUES ('strong', 1400)`); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestRecordResult_Concurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 
 	const games = 100
 	var wg sync.WaitGroup

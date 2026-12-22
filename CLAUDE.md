@@ -19,6 +19,9 @@ task run          # Run the app locally on :8080 (runs tw:build first)
 task test         # Run all tests
 task lint         # Run golangci-lint
 task tidy         # go mod tidy
+task check        # gofmt check, go vet, golangci-lint, all tests
+task tag:patch    # Release x.y.Z+1: upgrade deps, check, then tag + push (publishes the Docker image)
+task tag:minor    # Release x.Y+1.0: same
 ```
 
 Run a single test package:

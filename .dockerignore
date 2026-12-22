@@ -1,0 +1,17 @@
+# Local data and build output
+bin/
+database/
+static/css/app.css
+
+# Not needed to build the app
+.git/
+.github/
+.idea/
+.junie/
+.dockerignore
+.gitignore
+Dockerfile
+docker-compose.yml
+renovate.json
+Taskfile.yml
+*.md

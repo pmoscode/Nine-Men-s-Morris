@@ -67,6 +67,9 @@ task run           # App lokal auf :8080 starten (führt vorher tw:build aus)
 task test          # alle Tests ausführen
 task lint          # golangci-lint ausführen
 task tidy          # go mod tidy
+task check         # Formatierung, go vet, golangci-lint und alle Tests
+task tag:patch     # Release x.y.Z+1: Abhängigkeiten aktualisieren, prüfen, dann v*-Tag erstellen und pushen
+task tag:minor     # Release x.Y+1.0: ebenso
 ```
 
 Einzelnes Test-Package ausführen:
