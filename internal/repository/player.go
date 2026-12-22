@@ -1,16 +1,29 @@
 package repository
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
-	"github.com/pmoscode/Nine-Men-s-Morris/internal/model"
+	"encoding/hex"
+	"errors"
 	"math"
 	"strings"
+
+	"github.com/pmoscode/Nine-Men-s-Morris/internal/model"
 
 	_ "modernc.org/sqlite"
 )
 
 const eloK = 32
 const eloDefault = 1200
+
+var (
+	// ErrNameTaken is returned by Claim when the name belongs to someone else.
+	ErrNameTaken = errors.New("name already taken")
+	// ErrSamePlayer is returned by RecordResult when winner and loser are identical.
+	ErrSamePlayer = errors.New("winner and loser are the same player")
+)
 
 type PlayerRepository struct {
 	db *sql.DB
@@ -49,26 +62,77 @@ func (r *PlayerRepository) migrate() error {
 	if err != nil {
 		return err
 	}
-	// Idempotent: add elo column if it doesn't exist yet.
-	_, err = r.db.Exec(`ALTER TABLE players ADD COLUMN elo INTEGER NOT NULL DEFAULT 1200`)
-	if err != nil && !strings.Contains(err.Error(), "duplicate column") {
-		return err
+	// Idempotent: add columns introduced later. A NULL token_hash means the name
+	// was registered before tokens existed and can still be claimed.
+	for _, column := range []string{
+		`elo INTEGER NOT NULL DEFAULT 1200`,
+		`token_hash TEXT`,
+	} {
+		_, err = r.db.Exec(`ALTER TABLE players ADD COLUMN ` + column)
+		if err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
 	}
 	return nil
 }
 
-// Upsert creates a player if they don't exist yet (no stats change on first registration).
-func (r *PlayerRepository) Upsert(name string) error {
-	_, err := r.db.Exec(
-		`INSERT INTO players (name) VALUES (?) ON CONFLICT(name) DO NOTHING`,
-		name,
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Claim registers name and returns the secret token that proves its ownership.
+// Passing the current token of an already registered name returns it unchanged.
+// Returns ErrNameTaken if the name belongs to another token.
+func (r *PlayerRepository) Claim(name, currentToken string) (string, error) {
+	owned, err := r.Authenticate(name, currentToken)
+	if err != nil {
+		return "", err
+	}
+	if owned {
+		return currentToken, nil
+	}
+
+	token := rand.Text()
+	res, err := r.db.Exec(`
+		INSERT INTO players (name, token_hash) VALUES (?, ?)
+		ON CONFLICT(name) DO UPDATE SET token_hash = excluded.token_hash
+		WHERE players.token_hash IS NULL`,
+		name, hashToken(token),
 	)
-	return err
+	if err != nil {
+		return "", err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return "", err
+	} else if n == 0 {
+		return "", ErrNameTaken
+	}
+	return token, nil
+}
+
+// Authenticate reports whether token proves ownership of name.
+func (r *PlayerRepository) Authenticate(name, token string) (bool, error) {
+	if name == "" || token == "" {
+		return false, nil
+	}
+	var stored sql.NullString
+	err := r.db.QueryRow(`SELECT token_hash FROM players WHERE name = ?`, name).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return stored.Valid && subtle.ConstantTimeCompare([]byte(stored.String), []byte(hashToken(token))) == 1, nil
 }
 
 // RecordResult increments wins/losses and updates ELO for both players.
 // Returns the ELO delta (positive for winner, negative for loser).
 func (r *PlayerRepository) RecordResult(winner, loser string) (winnerDelta, loserDelta int, err error) {
+	if winner == loser {
+		return 0, 0, ErrSamePlayer
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
 		return 0, 0, err

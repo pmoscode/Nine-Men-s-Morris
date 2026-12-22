@@ -47,6 +47,7 @@ type RoomInfo struct {
 
 type GameOverPayload struct {
 	Winner int           `json:"winner"`
+	Reason string        `json:"reason,omitempty"` // "abandoned" if the loser did not reconnect
 	Stats  []PlayerStats `json:"stats"`
 }
 

@@ -9,6 +9,7 @@ services:
       - DB_PATH=/app/data/muehle.db
       - PORT=${PORT:-8080}
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
     restart: unless-stopped
 
 volumes:

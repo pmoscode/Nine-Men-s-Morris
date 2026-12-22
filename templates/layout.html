@@ -6,11 +6,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{block "title" .}}Mühle{{end}}</title>
   <link rel="stylesheet" href="/static/css/app.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3/dist/cdn.min.js"></script>
+  <script defer src="/static/js/vendor/alpine-3.17.6.min.js"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    @font-face {
+      font-family: 'Inter';
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('/static/fonts/inter.woff2') format('woff2');
+    }
     body { font-family: 'Inter', sans-serif; }
-    [x-cloak] { display: none !important; }
+    [x-cloak], .is-hidden { display: none !important; }
 
     .glass {
       background: rgba(255,255,255,0.05);

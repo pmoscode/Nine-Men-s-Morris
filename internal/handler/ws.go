@@ -8,20 +8,13 @@ import (
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/hub"
 )
 
-var upgrader = websocket.Upgrader{
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		return true // allow all origins for simplicity
-	},
-}
-
 type WSHandler struct {
-	hub *hub.Hub
+	hub      *hub.Hub
+	upgrader *websocket.Upgrader
 }
 
-func NewWS(h *hub.Hub) *WSHandler {
-	return &WSHandler{hub: h}
+func NewWS(h *hub.Hub, upgrader *websocket.Upgrader) *WSHandler {
+	return &WSHandler{hub: h, upgrader: upgrader}
 }
 
 func (h *WSHandler) Handle(c *gin.Context) {
@@ -33,7 +26,7 @@ func (h *WSHandler) Handle(c *gin.Context) {
 		return
 	}
 
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		return
 	}
@@ -44,7 +37,7 @@ func (h *WSHandler) Handle(c *gin.Context) {
 func (h *WSHandler) HandleSpectator(c *gin.Context) {
 	roomID := c.Param("roomID")
 
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/handler"
@@ -32,20 +33,16 @@ func port() string {
 	return ":8080"
 }
 
-// trustedProxies reads TRUSTED_PROXIES as a comma-separated list.
-// Empty or unset returns nil (trust no proxies).
-func trustedProxies() []string {
-	v := os.Getenv("TRUSTED_PROXIES")
-	if v == "" {
-		return nil
-	}
-	var proxies []string
-	for _, p := range strings.Split(v, ",") {
-		if t := strings.TrimSpace(p); t != "" {
-			proxies = append(proxies, t)
+// envList reads a comma-separated environment variable.
+// Empty or unset returns nil.
+func envList(name string) []string {
+	var values []string
+	for _, v := range strings.Split(os.Getenv(name), ",") {
+		if t := strings.TrimSpace(v); t != "" {
+			values = append(values, t)
 		}
 	}
-	return proxies
+	return values
 }
 
 func main() {
@@ -67,14 +64,17 @@ func main() {
 	}
 
 	lobbyHandler := handler.NewLobby(h, repo)
-	wsHandler := handler.NewWS(h)
-	aiWSHandler := handler.NewAIWS()
+	upgrader := handler.NewUpgrader(envList("ALLOWED_ORIGINS"))
+	wsHandler := handler.NewWS(h, upgrader)
+	aiWSHandler := handler.NewAIWS(upgrader)
 	hsHandler := handler.NewHighscore(repo)
 
 	r := gin.Default()
-	if err := r.SetTrustedProxies(trustedProxies()); err != nil {
+	if err := r.SetTrustedProxies(envList("TRUSTED_PROXIES")); err != nil {
 		log.Fatalf("trusted proxies: %v", err)
 	}
+
+	r.Use(handler.SecurityHeaders())
 
 	// Static files from embedded FS
 	staticSubFS, err := fs.Sub(embeddedFiles, "static")
@@ -92,21 +92,32 @@ func main() {
 	r.GET("/highscores", pageHandler.Highscores)
 	r.GET("/rules", pageHandler.Rules)
 
-	// API
-	r.POST("/api/player/register", lobbyHandler.Register)
-	r.POST("/api/room/create", lobbyHandler.CreateRoom)
-	r.POST("/api/room/join/:roomID", lobbyHandler.JoinRoom)
+	// API (limits are per client IP)
+	writes := r.Group("/api", handler.RateLimit(1, 60))
+	writes.POST("/player/register", lobbyHandler.Register)
+	writes.POST("/room/create", lobbyHandler.CreateRoom)
+	writes.POST("/room/join/:roomID", lobbyHandler.JoinRoom)
 	r.GET("/api/rooms", lobbyHandler.ListRooms)
 	r.GET("/api/highscores", hsHandler.List)
 
 	// WebSocket
-	r.GET("/ws/:roomID", wsHandler.Handle)
-	r.GET("/ws/:roomID/spectate", wsHandler.HandleSpectator)
-	r.GET("/ai/ws", aiWSHandler.Handle)
+	sockets := r.Group("/", handler.RateLimit(2, 120))
+	sockets.GET("/ws/:roomID", wsHandler.Handle)
+	sockets.GET("/ws/:roomID/spectate", wsHandler.HandleSpectator)
+	sockets.GET("/ai/ws", aiWSHandler.Handle)
 
 	addr := port()
 	log.Printf("Nine Men's Morris server listening on %s", addr)
-	if err := r.Run(addr); err != nil {
+	// WebSocket connections are hijacked and manage their own deadlines.
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           r.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

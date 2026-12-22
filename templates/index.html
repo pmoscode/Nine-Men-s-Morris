@@ -35,40 +35,12 @@
       </form>
 
       <p class="mt-6 text-xs text-center" style="color:#6b7280;">
-        No password needed. Your name is stored as a cookie.
+        No password needed. Your name is tied to this browser – deleting its cookies means losing the name.
       </p>
     </div>
 
   </div>
 </div>
 
-<script>
-function registerForm() {
-  const params = new URLSearchParams(window.location.search);
-  const next = params.get('next') || '/lobby';
-  return {
-    name: '',
-    error: '',
-    loading: false,
-    async submit() {
-      this.error = '';
-      this.loading = true;
-      try {
-        const res = await fetch('/api/player/register', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({name: this.name.trim()}),
-        });
-        const data = await res.json();
-        if (!res.ok) { this.error = data.error || 'Error'; return; }
-        window.location.href = next;
-      } catch {
-        this.error = 'Connection error';
-      } finally {
-        this.loading = false;
-      }
-    },
-  };
-}
-</script>
+<script src="/static/js/index.js"></script>
 {{end}}

@@ -12,8 +12,8 @@ persistente SQLite-Highscore-Datenbank und Revanche-Funktion.
 - **Wiederverbindung** – bei Verbindungsabbruch 60 Sekunden Kulanzzeit zum Reconnect
 - **Revanche** – nach Spielende direkt eine neue Partie gegen denselben Gegner starten
 - **Highscores** – persistente Sieg-/Niederlage- und ELO-Statistik pro Spielername (SQLite)
-- **Self-contained** – Templates, CSS und JS sind zur Build-Zeit ins Go-Binary eingebettet, kein externes Dateisystem
-  nötig
+- **Self-contained** – Templates, CSS, JS und Schrift sind zur Build-Zeit ins Go-Binary eingebettet, kein externes
+  Dateisystem nötig; der Browser lädt nichts von Drittanbietern
 
 ## Spielregeln
 
@@ -88,6 +88,13 @@ Die Anwendung wird über Umgebungsvariablen konfiguriert:
 | `PORT`            | `8080`                  | HTTP-Port                                                 |
 | `DB_PATH`         | `./database/muehle.db`  | Pfad zur SQLite-Datenbankdatei                            |
 | `TRUSTED_PROXIES` | *(leer, keine Proxies)* | Kommagetrennte Liste vertrauenswürdiger Proxy-IPs für Gin |
+| `ALLOWED_ORIGINS` | *(leer, nur eigener Host)* | Zusätzlich erlaubte WebSocket-Origins, z. B. `https://muehle.example.com` |
+
+Hinter einem Reverse-Proxy:
+
+- `TRUSTED_PROXIES` setzen, sonst teilen sich alle Besucher ein Rate-Limit (die IP des Proxys).
+- Den `Host`-Header durchreichen (nginx: `proxy_set_header Host $host;`) oder `ALLOWED_ORIGINS` setzen, sonst werden
+  WebSocket-Verbindungen mit 403 abgelehnt.
 
 ## Docker
 
@@ -96,7 +103,8 @@ docker compose up --build
 ```
 
 Das Compose-Setup baut das Image, mappt `PORT` (Default `8080`) und persistiert die Datenbank in einem benannten Volume
-(`muehle-data`, gemountet unter `/app/data`).
+(`muehle-data`, gemountet unter `/app/data`). Die App läuft im Container als unprivilegierter Benutzer `app`; der
+Entrypoint übergibt ihm beim Start die Datenbankdateien.
 
 Alternativ manuell:
 
@@ -134,7 +142,8 @@ CREATE TABLE players
     wins       INTEGER NOT NULL DEFAULT 0,
     losses     INTEGER NOT NULL DEFAULT 0,
     elo        INTEGER NOT NULL DEFAULT 1200,
-    created_at DATETIME         DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME         DEFAULT CURRENT_TIMESTAMP,
+    token_hash TEXT -- SHA-256 des Spieler-Tokens; NULL = Name noch nicht beansprucht
 );
 ```
 
@@ -162,13 +171,15 @@ Die Highscore-Tabelle ist nach ELO absteigend sortiert, bei Gleichstand nach Win
 
 ### WebSocket-Protokoll
 
-Verbindungsablauf: `POST /api/room/create` → `{roomID, playerToken}` erhalten → `GET /ws/:roomID` mit Header
-`X-Player-Token`.
+Verbindungsablauf: `POST /api/room/create` → `{roomID, token}` erhalten → `GET /ws/:roomID?token=…`.
 
 **Client → Server:** `place {pos}`, `move {from, to}`, `remove {pos}`, `rematch`
 
 **Server → Client:** `waiting`, `game_start`, `state_update`, `game_over`, `error`, `opponent_left`,
 `opponent_disconnected`, `opponent_reconnected`, `rematch_offer`
+
+**Close-Codes**, bei denen der Client nicht neu verbindet: `4403` (falsches Token), `4404` (Raum existiert nicht mehr),
+`4409` (in anderem Tab geöffnet)
 
 ### Spielfeld-Koordinaten
 
@@ -200,14 +211,20 @@ Die 16 möglichen Mühlen sind als statisches Array in `internal/game/board.go` 
 
 ### Spieler-Identität
 
-Spieler registrieren einen Namen (gespeichert im Cookie `player_name`). Der Server legt den Spieler beim ersten Kontakt
-per Upsert an – ohne Passwort. Der `playerToken` (UUID) im Cookie autorisiert WebSocket-Verbindungen und Reconnects.
+Spieler registrieren einen Namen – ohne Passwort. Der Server vergibt dabei ein geheimes Spieler-Token (HttpOnly-Cookie
+`player_token`, in der Datenbank nur als Hash), das den Namen an diesen Browser bindet. Wer die Cookies löscht, verliert
+den Namen. Namen aus der Zeit vor den Tokens gehören dem Ersten, der sie erneut eingibt; ihre Statistik bleibt erhalten.
+
+Das Raum-Token (UUID, Cookie `room_token_<roomID>`) autorisiert WebSocket-Verbindungen und Reconnects.
 
 ### Reconnect-Handling
 
 Trennt sich ein Spieler mitten im Spiel, startet der Hub einen 60-Sekunden-Kulanz-Timer. Ein Reconnect mit demselben
-Token bricht den Timer ab und stellt den Spielzustand wieder her. Nach Ablauf der Kulanzzeit erhält der Gegner
-`opponent_left` und der Raum wird gelöscht.
+Token bricht den Timer ab und stellt den Spielzustand wieder her; der Browser versucht das automatisch. Nach Ablauf der
+Kulanzzeit gewinnt der verbliebene Spieler (`game_over` mit `reason: "abandoned"`, ELO-gewertet), sofern beide schon
+mindestens einen Stein gesetzt haben. Andernfalls erhält er `opponent_left`. Der Raum wird gelöscht.
+
+Räume, die niemand betritt, verfallen nach 10 Minuten. Partien gegen sich selbst (gleicher Name) werden nicht gewertet.
 
 ## Lizenz
 

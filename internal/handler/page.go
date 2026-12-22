@@ -59,22 +59,16 @@ func (h *PageHandler) render(c *gin.Context, page string, data gin.H) {
 }
 
 func (h *PageHandler) Index(c *gin.Context) {
-	name, _ := c.Cookie("player_name")
-	if name != "" {
-		next := c.Query("next")
-		if next != "" {
-			c.Redirect(http.StatusFound, next)
-		} else {
-			c.Redirect(http.StatusFound, "/lobby")
-		}
+	if _, ok := currentPlayer(c, h.repo); ok {
+		c.Redirect(http.StatusFound, safeNext(c.Query("next")))
 		return
 	}
 	h.render(c, "index", gin.H{})
 }
 
 func (h *PageHandler) Lobby(c *gin.Context) {
-	name, err := c.Cookie("player_name")
-	if err != nil || name == "" {
+	name, ok := currentPlayer(c, h.repo)
+	if !ok {
 		c.Redirect(http.StatusFound, "/")
 		return
 	}
@@ -95,9 +89,9 @@ func boardPositions() []BoardPos {
 }
 
 func (h *PageHandler) Game(c *gin.Context) {
-	name, err := c.Cookie("player_name")
-	if err != nil || name == "" {
-		c.Redirect(http.StatusFound, "/?next="+c.Request.URL.RequestURI())
+	name, ok := currentPlayer(c, h.repo)
+	if !ok {
+		redirectToLogin(c)
 		return
 	}
 
@@ -107,13 +101,12 @@ func (h *PageHandler) Game(c *gin.Context) {
 
 	if token == "" {
 		// Player arrived via share link – auto-join server-side before rendering.
-		var ok bool
 		token, ok = h.hub.JoinRoom(roomID, name)
 		if !ok {
 			c.Redirect(http.StatusFound, "/lobby")
 			return
 		}
-		c.SetCookie(cookieName, token, 60*60*24*7, "/", "", false, true)
+		setCookie(c, cookieName, token, weekSeconds)
 	}
 
 	h.render(c, "game", gin.H{
@@ -141,7 +134,7 @@ func (h *PageHandler) Spectate(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/lobby")
 		return
 	}
-	playerName, _ := c.Cookie("player_name")
+	playerName, _ := currentPlayer(c, h.repo)
 	h.render(c, "game", gin.H{
 		"PlayerName":   playerName,
 		"RoomID":       roomID,
@@ -153,9 +146,9 @@ func (h *PageHandler) Spectate(c *gin.Context) {
 }
 
 func (h *PageHandler) AI(c *gin.Context) {
-	name, err := c.Cookie("player_name")
-	if err != nil || name == "" {
-		c.Redirect(http.StatusFound, "/?next="+c.Request.URL.RequestURI())
+	name, ok := currentPlayer(c, h.repo)
+	if !ok {
+		redirectToLogin(c)
 		return
 	}
 	difficulty := c.DefaultQuery("difficulty", "medium")

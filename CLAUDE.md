@@ -59,11 +59,13 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 
 ### WebSocket Protocol
 
-**Player connection flow:** `POST /api/room/create` → get `{roomID, playerToken}` → `GET /ws/:roomID` with `X-Player-Token` header.
+**Player connection flow:** `POST /api/room/create` → get `{roomID, token}` → `GET /ws/:roomID?token=…`. Origins other than the own host must be listed in `ALLOWED_ORIGINS`.
 
 **Client → Server message types:** `place` `{pos}`, `move` `{from, to}`, `remove` `{pos}`, `rematch`
 
 **Server → Client message types:** `waiting`, `game_start`, `state_update`, `game_over`, `error`, `opponent_left`, `opponent_disconnected`, `opponent_reconnected`, `rematch_offer`
+
+**Close codes** after which the client must not reconnect: `4403` invalid token, `4404` room gone, `4409` opened in another tab
 
 ### Board Coordinates
 
@@ -76,11 +78,17 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 
 ### Player Identity
 
-Players register a name (stored in a `player_name` cookie). The server upserts on first contact — no passwords. The `playerToken` (UUID) in the cookie authorises WebSocket connections and reconnections.
+Players register a name — no passwords. `PlayerRepository.Claim` issues a secret token (HttpOnly cookie `player_token`, stored as a hash) that binds the name to the browser. Handlers must use `currentPlayer()` and never trust the `player_name` cookie alone. Names without a `token_hash` (registered before tokens existed) belong to whoever enters them first.
+
+The room token (UUID, cookie `room_token_<roomID>`) authorises WebSocket connections and reconnections.
+
+### Frontend Constraints
+
+A strict CSP is set in `internal/handler/security.go`: no inline `<script>` and no third-party resources. Put page scripts into `static/js/`; Alpine and the Inter font are vendored under `static/`. Alpine calls a component's `init()` itself — do not add `x-init="init()"`.
 
 ### Reconnect Handling
 
-If a player disconnects mid-game, the hub starts a 60-second grace timer. Reconnecting with the same token cancels the timer and restores game state. After the grace period, the opponent receives `opponent_left` and the room is deleted.
+If a player disconnects mid-game, the hub starts a 60-second grace timer. Reconnecting with the same token cancels the timer and restores game state. The client retries automatically. After the grace period the remaining player wins (`game_over` with `reason: "abandoned"`, rated) if both players have placed a stone; otherwise they receive `opponent_left`. The room is deleted either way.
 
 ## Tech Stack
 

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -38,19 +39,26 @@ func (h *LobbyHandler) Register(c *gin.Context) {
 		return
 	}
 
-	if err := h.repo.Upsert(name); err != nil {
+	currentToken, _ := c.Cookie(tokenCookie)
+	token, err := h.repo.Claim(name, currentToken)
+	if errors.Is(err, repository.ErrNameTaken) {
+		c.JSON(http.StatusConflict, gin.H{"error": "This name is already taken"})
+		return
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Database error"})
 		return
 	}
 
-	c.SetCookie("player_name", name, 60*60*24*365, "/", "", true, false)
+	setCookie(c, nameCookie, name, yearSeconds)
+	setCookie(c, tokenCookie, token, yearSeconds)
 	c.JSON(http.StatusOK, gin.H{"name": name})
 }
 
 func (h *LobbyHandler) CreateRoom(c *gin.Context) {
-	name, err := c.Cookie("player_name")
-	if err != nil || name == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "No player name"})
+	name, ok := currentPlayer(c, h.repo)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Please enter your name first"})
 		return
 	}
 
@@ -59,8 +67,12 @@ func (h *LobbyHandler) CreateRoom(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body) // optional body; ignore binding errors
 
-	roomID, token := h.hub.CreateRoom(name, body.AllowSpectators)
-	c.SetCookie("room_token_"+roomID, token, 60*60*24*7, "/", "", true, false)
+	roomID, token, ok := h.hub.CreateRoom(name, body.AllowSpectators)
+	if !ok {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Too many open rooms, try again later"})
+		return
+	}
+	setCookie(c, "room_token_"+roomID, token, weekSeconds)
 	c.JSON(http.StatusOK, gin.H{"roomID": roomID, "token": token})
 }
 
@@ -73,9 +85,9 @@ func (h *LobbyHandler) ListRooms(c *gin.Context) {
 }
 
 func (h *LobbyHandler) JoinRoom(c *gin.Context) {
-	name, err := c.Cookie("player_name")
-	if err != nil || name == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "No player name"})
+	name, ok := currentPlayer(c, h.repo)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Please enter your name first"})
 		return
 	}
 
@@ -86,6 +98,6 @@ func (h *LobbyHandler) JoinRoom(c *gin.Context) {
 		return
 	}
 
-	c.SetCookie("room_token_"+roomID, token, 60*60*24*7, "/", "", true, false)
+	setCookie(c, "room_token_"+roomID, token, weekSeconds)
 	c.JSON(http.StatusOK, gin.H{"roomID": roomID, "token": token})
 }

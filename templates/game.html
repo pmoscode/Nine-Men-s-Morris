@@ -9,17 +9,18 @@
   data-spectator="{{.Spectator}}"
   data-ai-difficulty="{{.AIDifficulty}}"
   x-data="muehleGame()"
-  x-init="init()"
 >
+  {{/* Elements that follow the game state use .is-hidden instead of x-show: x-show
+       hides at once but shows with a delay, so a quick show/hide leaves them visible. */}}
 
   <!-- ── Game over modal ───────────────────────────────────────────────── -->
-  <div x-show="phase === 'over'" x-cloak
+  <div :class="phase === 'over' ? '' : 'is-hidden'" x-cloak
        class="fixed inset-0 z-50 flex items-center justify-center px-4"
        style="background:rgba(0,0,0,0.82);">
     <div class="glass p-10 text-center max-w-sm w-full ">
-      <div class="text-5xl mb-4" x-text="myWon ? '🏆' : '💀'"></div>
-      <h2 class="text-2xl font-bold mb-1" style="color:#fffffe;" x-text="myWon ? 'You won!' : 'Defeat'"></h2>
-      <p class="text-sm mb-6" style="color:#a7a9be;" x-text="myWon ? 'Congratulations!' : 'Better luck next time'"></p>
+      <div class="text-5xl mb-4" x-text="spectator ? '🏁' : (myWon ? '🏆' : '💀')"></div>
+      <h2 class="text-2xl font-bold mb-1" style="color:#fffffe;" x-text="overTitle"></h2>
+      <p class="text-sm mb-6" style="color:#a7a9be;" x-text="overText"></p>
       <div x-show="gameOverStats.length" class="mb-6 space-y-2">
         <template x-for="s in gameOverStats" :key="s.name">
           <div class="flex justify-between text-sm px-4 py-2 rounded-lg" style="background:rgba(255,255,255,0.05);">
@@ -34,12 +35,12 @@
         </template>
       </div>
       <!-- Multiplayer buttons -->
-      <div x-show="!spectator && !aiDifficulty" class="flex gap-3">
+      <div x-show="!spectator && !aiDifficulty" class="flex flex-wrap gap-3">
         <a href="/lobby" class="btn-secondary flex-1 text-center">Lobby</a>
         <button @click="requestRematch()"
-                :disabled="rematchRequested"
+                :disabled="rematchRequested || opponentGone"
                 class="btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                x-text="rematchRequested ? 'Waiting …' : (rematchOffered ? 'Accept rematch ✓' : 'Rematch')">
+                x-text="rematchLabel">
         </button>
         <a href="/highscores" class="btn-secondary flex-1 text-center">Scores</a>
       </div>
@@ -57,12 +58,12 @@
   </div>
 
   <!-- ── Opponent left modal ───────────────────────────────────────────── -->
-  <div x-show="phase === 'abandoned'" x-cloak
+  <div :class="phase === 'abandoned' ? '' : 'is-hidden'" x-cloak
        class="fixed inset-0 z-50 flex items-center justify-center px-4"
        style="background:rgba(0,0,0,0.82);">
     <div class="glass p-10 text-center max-w-sm w-full ">
       <div class="text-4xl mb-4">🚪</div>
-      <h2 class="text-xl font-semibold mb-2" style="color:#fffffe;">Opponent has left the game</h2>
+      <h2 class="text-xl font-semibold mb-2" style="color:#fffffe;" x-text="abandonText"></h2>
       <a href="/lobby" class="btn-primary inline-block mt-4">Back to lobby</a>
     </div>
   </div>
@@ -80,7 +81,7 @@
           <span x-text="gs ? gs.OnBoard1 : 0"></span> Board
         </p>
       </div>
-      <span x-show="gs && gs.Turn === 1 && !gs.MustRemove" x-cloak
+      <span :class="gs && gs.Turn === 1 && !gs.MustRemove ? '' : 'is-hidden'" x-cloak
             class="ml-auto text-xs px-2 py-0.5 rounded shrink-0"
             style="background:#e8a04520;color:#e8a045;">To move</span>
     </div>
@@ -106,7 +107,7 @@
           <span x-text="gs ? gs.OnBoard2 : 0"></span> Board
         </p>
       </div>
-      <span x-show="gs && gs.Turn === 2 && !gs.MustRemove" x-cloak
+      <span :class="gs && gs.Turn === 2 && !gs.MustRemove ? '' : 'is-hidden'" x-cloak
             class="ml-auto text-xs px-2 py-0.5 rounded shrink-0"
             style="background:#e8a04520;color:#e8a045;">To move</span>
     </div>
@@ -117,8 +118,13 @@
     <p class="text-sm font-medium" style="color:#e8a045;" x-text="statusMsg"></p>
   </div>
 
+  <!-- ── Own connection lost notice ───────────────────────────────────── -->
+  <div :class="reconnecting ? '' : 'is-hidden'" x-cloak class="text-center mb-2" role="status">
+    <p class="text-xs" style="color:#f87171;">⚠ Connection lost – reconnecting …</p>
+  </div>
+
   <!-- ── Opponent temporarily disconnected notice ──────────────────────── -->
-  <div x-show="opponentGone" x-cloak class="text-center mb-2">
+  <div :class="opponentGone && phase === 'playing' && !reconnecting ? '' : 'is-hidden'" x-cloak class="text-center mb-2">
     <p class="text-xs" style="color:#a7a9be;">
       ⚠ Connection to opponent interrupted – waiting for reconnect …
     </p>
@@ -129,7 +135,7 @@
     <div class="glass p-4 md:p-6 w-full max-w-[1000px] relative">
 
       <!-- Waiting overlay (over the board) -->
-      <div x-show="phase === 'waiting' || phase === 'connecting'" x-cloak
+      <div :class="phase === 'waiting' || phase === 'connecting' ? '' : 'is-hidden'" x-cloak
            class="absolute inset-0 z-10 rounded-2xl flex flex-col items-center justify-center gap-3"
            style="background:rgba(15,14,23,0.78);backdrop-filter:blur(3px);">
         <div class="flex gap-2">
@@ -215,14 +221,14 @@
 
         <!-- valid-target highlight for position {{.I}} -->
         <circle
-          x-show="isValidTarget({{.I}})"
+          :class="isValidTarget({{.I}}) ? '' : 'is-hidden'"
           cx="{{.X}}" cy="{{.Y}}" r="20"
           fill="rgba(232,160,69,0.15)"
           stroke="#e8a045" stroke-width="1.5" stroke-dasharray="4 3"
           class="pointer-events-none"/>
 
         <!-- stone at position {{.I}} -->
-        <g x-show="gs && gs.Board[{{.I}}] !== 0"
+        <g :class="gs && gs.Board[{{.I}}] !== 0 ? '' : 'is-hidden'"
            @click="handlePositionClick({{.I}})"
            class="cursor-pointer">
           <circle cx="{{.SX}}" cy="{{.SY}}" r="18" fill="rgba(0,0,0,0.45)"/>
@@ -239,7 +245,7 @@
 
         <!-- click target for empty position {{.I}} -->
         <circle
-          x-show="isValidTarget({{.I}}) && (!gs || gs.Board[{{.I}}] === 0)"
+          :class="isValidTarget({{.I}}) && (!gs || gs.Board[{{.I}}] === 0) ? '' : 'is-hidden'"
           cx="{{.X}}" cy="{{.Y}}" r="22"
           fill="transparent"
           class="cursor-pointer"

@@ -12,7 +12,22 @@ import (
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/repository"
 )
 
-const reconnectGrace = 60 * time.Second
+const (
+	reconnectGrace = 60 * time.Second // time a player has to reconnect
+	entryTTL       = 10 * time.Minute // lifetime of a room nobody has entered
+	finishTTL      = 10 * time.Minute // time to request a rematch after game over
+	maxRooms       = 1000
+)
+
+// WebSocket close codes telling the browser that reconnecting is pointless.
+const (
+	closeForbidden = 4403 // token does not belong to the room
+	closeGone      = 4404 // room does not exist (any more)
+	closeReplaced  = 4409 // same player connected from another tab
+)
+
+// reasonAbandoned marks a game that ended because a player did not come back.
+const reasonAbandoned = "abandoned"
 
 type RoomStatus int
 
@@ -29,10 +44,14 @@ type Room struct {
 	Players         [2]*Client // nil when disconnected
 	Game            *game.GameState
 	Status          RoomStatus
-	StartedAt       time.Time      // set when both players first connect
-	cleanupTimers   [2]*time.Timer // per-slot grace-period timers
-	RematchReady    [2]bool        // which players have requested rematch
-	finishTimer     *time.Timer    // cleanup timer after game over
+	StartedAt       time.Time              // set when both players first connect
+	cleanupTimers   [2]*time.Timer         // per-slot grace-period timers
+	connGen         [2]int                 // incremented per connection; invalidates stale grace timers
+	RematchReady    [2]bool                // which players have requested rematch
+	entryTimer      *time.Timer            // cleanup timer until the first player connects
+	finishTimer     *time.Timer            // cleanup timer after game over
+	result          *model.GameOverPayload // set once the game is over
+	closed          bool                   // room is being removed, no new connections
 	AllowSpectators bool
 	spectators      []*Client
 	mu              sync.Mutex
@@ -42,17 +61,43 @@ type Hub struct {
 	rooms map[string]*Room
 	mu    sync.RWMutex
 	repo  *repository.PlayerRepository
+
+	// Limits, overridable in tests.
+	reconnectGrace time.Duration
+	entryTTL       time.Duration
+	finishTTL      time.Duration
+	maxRooms       int
 }
 
 func New(repo *repository.PlayerRepository) *Hub {
 	return &Hub{
-		rooms: make(map[string]*Room),
-		repo:  repo,
+		rooms:          make(map[string]*Room),
+		repo:           repo,
+		reconnectGrace: reconnectGrace,
+		entryTTL:       entryTTL,
+		finishTTL:      finishTTL,
+		maxRooms:       maxRooms,
 	}
 }
 
+func (h *Hub) removeRoom(roomID, why string) {
+	h.mu.Lock()
+	delete(h.rooms, roomID)
+	h.mu.Unlock()
+	log.Printf("room %s removed: %s", roomID, why)
+}
+
+// closeWith sends a close frame with an application-specific code and closes conn.
+func closeWith(conn *websocket.Conn, code int, reason string) {
+	_ = conn.WriteControl(websocket.CloseMessage,
+		websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
+	_ = conn.Close()
+}
+
 // CreateRoom creates a new room, assigns player 1 token and returns roomID + token.
-func (h *Hub) CreateRoom(playerName string, allowSpectators bool) (roomID, token string) {
+// Returns false if the server already holds the maximum number of rooms.
+// The room expires if no player connects within entryTTL.
+func (h *Hub) CreateRoom(playerName string, allowSpectators bool) (roomID, token string, ok bool) {
 	roomID = uuid.NewString()[:8]
 	token = uuid.NewString()
 
@@ -66,10 +111,26 @@ func (h *Hub) CreateRoom(playerName string, allowSpectators bool) (roomID, token
 	}
 
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.rooms) >= h.maxRooms {
+		return "", "", false
+	}
+	room.entryTimer = time.AfterFunc(h.entryTTL, func() { h.expireUnentered(room) })
 	h.rooms[roomID] = room
-	h.mu.Unlock()
 
-	return roomID, token
+	return roomID, token, true
+}
+
+// expireUnentered removes a room that no player has ever connected to.
+func (h *Hub) expireUnentered(room *Room) {
+	room.mu.Lock()
+	if room.closed || room.connGen != [2]int{} {
+		room.mu.Unlock()
+		return
+	}
+	room.closed = true
+	room.mu.Unlock()
+	h.removeRoom(room.ID, "never entered")
 }
 
 // JoinRoom assigns player 2 to the room and returns their token.
@@ -87,7 +148,7 @@ func (h *Hub) JoinRoom(roomID, playerName string) (token string, ok bool) {
 	defer room.mu.Unlock()
 
 	// Allow if slot 2 is not yet assigned.
-	if room.Status == RoomFinished || room.Tokens[1] != "" {
+	if room.closed || room.Status == RoomFinished || room.Tokens[1] != "" {
 		return "", false
 	}
 
@@ -98,94 +159,125 @@ func (h *Hub) JoinRoom(roomID, playerName string) (token string, ok bool) {
 }
 
 // Connect attaches a WebSocket connection to the appropriate room slot.
-// Supports initial connections and reconnections (same token, slot was nil).
+// Supports initial connections and reconnections. A second connection with the
+// same token replaces the first one.
 func (h *Hub) Connect(conn *websocket.Conn, roomID, token string) {
 	h.mu.RLock()
 	room, exists := h.rooms[roomID]
 	h.mu.RUnlock()
 
 	if !exists {
-		conn.Close()
+		closeWith(conn, closeGone, "room not found")
 		return
 	}
 
 	room.mu.Lock()
 
+	if room.closed {
+		room.mu.Unlock()
+		closeWith(conn, closeGone, "room not found")
+		return
+	}
+
 	slot := -1
 	for i, t := range room.Tokens {
-		if t == token {
+		if t != "" && t == token {
 			slot = i
 			break
 		}
 	}
 	if slot == -1 {
 		room.mu.Unlock()
-		conn.Close()
+		closeWith(conn, closeForbidden, "invalid token")
 		return
 	}
 
-	// Cancel any pending cleanup timer for this slot (reconnect case).
+	// Cancel pending cleanup timers (first connection or reconnect).
+	if room.entryTimer != nil {
+		room.entryTimer.Stop()
+		room.entryTimer = nil
+	}
 	if room.cleanupTimers[slot] != nil {
 		room.cleanupTimers[slot].Stop()
 		room.cleanupTimers[slot] = nil
 	}
+	room.connGen[slot]++
 
-	isReconnect := room.Status == RoomInProgress
-
+	replaced := room.Players[slot]
 	client := newClient(conn, h, roomID, room.PlayerNames[slot], slot+1)
 	room.Players[slot] = client
+	opponent := room.Players[1-slot]
 
-	bothConnected := room.Players[0] != nil && room.Players[1] != nil
-	if bothConnected && room.Status == RoomWaiting {
+	// Messages are queued while holding room.mu, so they cannot interleave with
+	// moves and the game state is never read concurrently.
+	switch {
+	case room.Status == RoomWaiting && opponent != nil:
 		room.Status = RoomInProgress
 		room.StartedAt = time.Now()
-	}
+		h.sendGameStart(room)
+		h.broadcastStateUnlocked(room)
 
-	p1 := room.Players[0]
-	p2 := room.Players[1]
-	names := room.PlayerNames
-	gs := room.Game
-	startedAt := room.StartedAt.Unix()
+	case room.Status == RoomWaiting:
+		client.Send(model.ServerMessage{Type: model.MsgWaiting})
+
+	default: // reconnect to a running or finished game
+		client.Send(playerStartMessage(room, slot))
+		client.Send(model.ServerMessage{Type: model.MsgStateUpdate, Payload: room.Game})
+		if room.Status == RoomFinished && room.result != nil {
+			client.Send(model.ServerMessage{Type: model.MsgGameOver, Payload: room.result})
+		}
+		if opponent == nil {
+			client.Send(model.ServerMessage{Type: model.MsgOpponentDisconnected})
+		} else {
+			opponent.Send(model.ServerMessage{Type: model.MsgOpponentReconnected})
+			if room.RematchReady[1-slot] {
+				client.Send(model.ServerMessage{Type: model.MsgRematchOffer})
+			}
+		}
+	}
 	room.mu.Unlock()
+
+	if replaced != nil {
+		closeWith(replaced.conn, closeReplaced, "connected elsewhere")
+	}
 
 	go client.WritePump()
 	go client.ReadPump()
+}
 
-	switch {
-	case isReconnect:
-		// Notify the waiting opponent that the player has reconnected.
-		reconnOpponent := p2
-		if slot == 1 {
-			reconnOpponent = p1
-		}
-		if reconnOpponent != nil {
-			reconnOpponent.Send(model.ServerMessage{Type: model.MsgOpponentReconnected})
-		}
-		// Restore game state for the reconnecting player.
-		client.Send(model.ServerMessage{
-			Type:    model.MsgGameStart,
-			Payload: model.GameStartPayload{YourPlayer: slot + 1, Opponent: names[1-slot], StartedAt: startedAt},
-		})
-		client.Send(model.ServerMessage{Type: model.MsgStateUpdate, Payload: gs})
+func playerStartMessage(room *Room, slot int) model.ServerMessage {
+	return model.ServerMessage{
+		Type: model.MsgGameStart,
+		Payload: model.GameStartPayload{
+			YourPlayer: slot + 1,
+			Opponent:   room.PlayerNames[1-slot],
+			StartedAt:  room.StartedAt.Unix(),
+		},
+	}
+}
 
-	case bothConnected:
-		// Both players just connected for the first time – start the game.
-		if p1 != nil {
-			p1.Send(model.ServerMessage{
-				Type:    model.MsgGameStart,
-				Payload: model.GameStartPayload{YourPlayer: 1, Opponent: names[1], StartedAt: startedAt},
-			})
-		}
-		if p2 != nil {
-			p2.Send(model.ServerMessage{
-				Type:    model.MsgGameStart,
-				Payload: model.GameStartPayload{YourPlayer: 2, Opponent: names[0], StartedAt: startedAt},
-			})
-		}
-		h.broadcastState(room)
+func spectatorStartMessage(room *Room) model.ServerMessage {
+	return model.ServerMessage{
+		Type: model.MsgGameStart,
+		Payload: model.GameStartPayload{
+			YourPlayer: 0,
+			Player1:    room.PlayerNames[0],
+			Player2:    room.PlayerNames[1],
+			StartedAt:  room.StartedAt.Unix(),
+		},
+	}
+}
 
-	default:
-		client.Send(model.ServerMessage{Type: model.MsgWaiting})
+// sendGameStart announces a new game to everyone in the room.
+// room.mu must be held by caller.
+func (h *Hub) sendGameStart(room *Room) {
+	for slot, p := range room.Players {
+		if p != nil {
+			p.Send(playerStartMessage(room, slot))
+		}
+	}
+	for _, s := range room.spectators {
+		s.Send(spectatorStartMessage(room))
 	}
 }
 
@@ -203,6 +295,9 @@ func (h *Hub) handleMessage(c *Client, msg model.ClientMessage) {
 
 	if c.isSpectator {
 		return // spectators cannot send game messages
+	}
+	if room.closed || room.Players[c.PlayerSlot-1] != c {
+		return // room is gone or this connection was replaced
 	}
 
 	if msg.Type == "rematch" {
@@ -237,7 +332,7 @@ func (h *Hub) handleMessage(c *Client, msg model.ClientMessage) {
 
 	if gs.Phase == game.PhaseOver {
 		room.Status = RoomFinished
-		h.finishGame(room)
+		h.finishGame(room, "")
 		return
 	}
 
@@ -269,46 +364,71 @@ func (h *Hub) handleDisconnect(c *Client) {
 		return
 	}
 
+	defer room.mu.Unlock()
 	slot := c.PlayerSlot - 1
 
 	// Ignore stale disconnect events (e.g. from a replaced connection).
-	if room.Players[slot] != c {
-		room.mu.Unlock()
+	if room.closed || room.Players[slot] != c {
 		return
 	}
 
 	room.Players[slot] = nil
-	opponent := room.Players[1-slot]
-	wasInProgress := room.Status == RoomInProgress
-	isFinished := room.Status == RoomFinished
-	room.mu.Unlock()
-
-	// Finished rooms are cleaned up by finishTimer — no reconnect grace period needed.
-	if isFinished {
-		return
-	}
+	room.RematchReady[slot] = false
 
 	// Inform the opponent immediately so they know a reconnect attempt is underway.
-	if opponent != nil && wasInProgress {
+	if opponent := room.Players[1-slot]; opponent != nil && room.Status != RoomWaiting {
 		opponent.Send(model.ServerMessage{Type: model.MsgOpponentDisconnected})
+	}
+
+	// Finished rooms are cleaned up by finishTimer — no reconnect grace period needed.
+	if room.Status == RoomFinished {
+		return
 	}
 
 	// Start grace-period timer for both waiting and in-progress rooms so that
 	// a page refresh or brief disconnect does not immediately kill the room.
-	room.mu.Lock()
-	room.cleanupTimers[slot] = time.AfterFunc(reconnectGrace, func() {
-		if opponent != nil {
-			opponent.Send(model.ServerMessage{Type: model.MsgOpponentLeft})
-		}
-		h.mu.Lock()
-		delete(h.rooms, c.roomID)
-		h.mu.Unlock()
-		log.Printf("room %s cleaned up after reconnect grace period", c.roomID)
+	gen := room.connGen[slot]
+	room.cleanupTimers[slot] = time.AfterFunc(h.reconnectGrace, func() {
+		h.graceExpired(room, slot, gen)
 	})
-	room.mu.Unlock()
 }
 
-func (h *Hub) finishGame(room *Room) {
+// graceExpired closes the room because the player in slot did not reconnect.
+// If the game was under way and the opponent is still there, the opponent wins.
+func (h *Hub) graceExpired(room *Room, slot, gen int) {
+	room.mu.Lock()
+	if room.closed || room.Players[slot] != nil || room.connGen[slot] != gen {
+		room.mu.Unlock()
+		return
+	}
+	room.closed = true
+	opponent := room.Players[1-slot]
+	gs := room.Game
+
+	// Only rate games in which both players have made at least one move.
+	started := gs.ToPlace[0] < 9 && gs.ToPlace[1] < 9
+	if room.Status == RoomInProgress && opponent != nil && started {
+		gs.Winner = int8(opponent.PlayerSlot)
+		gs.Phase = game.PhaseOver
+		gs.MustRemove = false
+		room.Status = RoomFinished
+		h.finishGame(room, reasonAbandoned)
+	} else {
+		msg := model.ServerMessage{Type: model.MsgOpponentLeft}
+		if opponent != nil {
+			opponent.Send(msg)
+		}
+		for _, s := range room.spectators {
+			s.Send(msg)
+		}
+	}
+	room.mu.Unlock()
+	h.removeRoom(room.ID, "player did not reconnect")
+}
+
+// finishGame records the result and announces it together with the final board.
+// room.mu must be held by caller.
+func (h *Hub) finishGame(room *Room, reason string) {
 	gs := room.Game
 	winnerIdx := gs.Winner - 1
 	loserIdx := 1 - winnerIdx
@@ -316,25 +436,28 @@ func (h *Hub) finishGame(room *Room) {
 	winnerName := room.PlayerNames[winnerIdx]
 	loserName := room.PlayerNames[loserIdx]
 
-	winnerDelta, loserDelta, err := h.repo.RecordResult(winnerName, loserName)
-	if err != nil {
-		log.Printf("record result error: %v", err)
-	}
-
-	winner, _ := h.repo.Get(winnerName)
-	loser, _ := h.repo.Get(loserName)
-
-	payload := model.GameOverPayload{
+	payload := &model.GameOverPayload{
 		Winner: int(gs.Winner),
+		Reason: reason,
 		Stats:  []model.PlayerStats{},
 	}
-	if winner != nil {
-		payload.Stats = append(payload.Stats, model.PlayerStats{Name: winner.Name, Wins: winner.Wins, Losses: winner.Losses, Elo: winner.Elo, EloDelta: winnerDelta})
-	}
-	if loser != nil {
-		payload.Stats = append(payload.Stats, model.PlayerStats{Name: loser.Name, Wins: loser.Wins, Losses: loser.Losses, Elo: loser.Elo, EloDelta: loserDelta})
-	}
 
+	// Games against oneself are playable but not rated.
+	if winnerName != loserName {
+		winnerDelta, loserDelta, err := h.repo.RecordResult(winnerName, loserName)
+		if err != nil {
+			log.Printf("record result error: %v", err)
+		}
+		if winner, _ := h.repo.Get(winnerName); winner != nil {
+			payload.Stats = append(payload.Stats, model.PlayerStats{Name: winner.Name, Wins: winner.Wins, Losses: winner.Losses, Elo: winner.Elo, EloDelta: winnerDelta})
+		}
+		if loser, _ := h.repo.Get(loserName); loser != nil {
+			payload.Stats = append(payload.Stats, model.PlayerStats{Name: loser.Name, Wins: loser.Wins, Losses: loser.Losses, Elo: loser.Elo, EloDelta: loserDelta})
+		}
+	}
+	room.result = payload
+
+	h.broadcastStateUnlocked(room)
 	msg := model.ServerMessage{Type: model.MsgGameOver, Payload: payload}
 	for _, p := range room.Players {
 		if p != nil {
@@ -345,13 +468,22 @@ func (h *Hub) finishGame(room *Room) {
 		s.Send(msg)
 	}
 
-	// Keep the room alive for 10 minutes so players can request a rematch.
-	room.finishTimer = time.AfterFunc(10*time.Minute, func() {
-		h.mu.Lock()
-		delete(h.rooms, room.ID)
-		h.mu.Unlock()
-		log.Printf("room %s cleaned up after finish grace period", room.ID)
-	})
+	if room.closed {
+		return // caller removes the room
+	}
+	// Keep the room alive so players can request a rematch.
+	room.finishTimer = time.AfterFunc(h.finishTTL, func() { h.expireFinished(room) })
+}
+
+func (h *Hub) expireFinished(room *Room) {
+	room.mu.Lock()
+	if room.closed || room.Status != RoomFinished {
+		room.mu.Unlock()
+		return
+	}
+	room.closed = true
+	room.mu.Unlock()
+	h.removeRoom(room.ID, "finished")
 }
 
 // handleRematch processes a rematch request from a player in a finished room.
@@ -368,6 +500,7 @@ func (h *Hub) handleRematch(room *Room, c *Client) {
 
 	if room.RematchReady[0] && room.RematchReady[1] {
 		// Both players want a rematch — reset the game in-place.
+		// (Disconnecting clears RematchReady, so both are connected here.)
 		if room.finishTimer != nil {
 			room.finishTimer.Stop()
 			room.finishTimer = nil
@@ -376,23 +509,8 @@ func (h *Hub) handleRematch(room *Room, c *Client) {
 		room.Status = RoomInProgress
 		room.StartedAt = time.Now()
 		room.RematchReady = [2]bool{}
-		startedAt := room.StartedAt.Unix()
-		names := room.PlayerNames
-		p1 := room.Players[0]
-		p2 := room.Players[1]
-
-		if p1 != nil {
-			p1.Send(model.ServerMessage{
-				Type:    model.MsgGameStart,
-				Payload: model.GameStartPayload{YourPlayer: 1, Opponent: names[1], StartedAt: startedAt},
-			})
-		}
-		if p2 != nil {
-			p2.Send(model.ServerMessage{
-				Type:    model.MsgGameStart,
-				Payload: model.GameStartPayload{YourPlayer: 2, Opponent: names[0], StartedAt: startedAt},
-			})
-		}
+		room.result = nil
+		h.sendGameStart(room)
 		h.broadcastStateUnlocked(room)
 		return
 	}
@@ -404,12 +522,8 @@ func (h *Hub) handleRematch(room *Room, c *Client) {
 	}
 }
 
-func (h *Hub) broadcastState(room *Room) {
-	room.mu.Lock()
-	defer room.mu.Unlock()
-	h.broadcastStateUnlocked(room)
-}
-
+// broadcastStateUnlocked sends the current state to everyone in the room.
+// room.mu must be held by caller.
 func (h *Hub) broadcastStateUnlocked(room *Room) {
 	msg := model.ServerMessage{Type: model.MsgStateUpdate, Payload: room.Game}
 	for _, p := range room.Players {
@@ -485,35 +599,23 @@ func (h *Hub) ConnectSpectator(conn *websocket.Conn, roomID string) {
 	h.mu.RUnlock()
 
 	if !exists {
-		conn.Close()
+		closeWith(conn, closeGone, "room not found")
 		return
 	}
 
 	room.mu.Lock()
-	if !room.AllowSpectators || room.Status != RoomInProgress {
+	if room.closed || !room.AllowSpectators || room.Status != RoomInProgress {
 		room.mu.Unlock()
-		conn.Close()
+		closeWith(conn, closeGone, "room not available")
 		return
 	}
 
 	client := newSpectatorClient(conn, h, roomID)
 	room.spectators = append(room.spectators, client)
-	gs := room.Game
-	names := room.PlayerNames
-	startedAt := room.StartedAt.Unix()
+	client.Send(spectatorStartMessage(room))
+	client.Send(model.ServerMessage{Type: model.MsgStateUpdate, Payload: room.Game})
 	room.mu.Unlock()
 
 	go client.WritePump()
 	go client.ReadPump()
-
-	client.Send(model.ServerMessage{
-		Type: model.MsgGameStart,
-		Payload: model.GameStartPayload{
-			YourPlayer: 0,
-			Player1:    names[0],
-			Player2:    names[1],
-			StartedAt:  startedAt,
-		},
-	})
-	client.Send(model.ServerMessage{Type: model.MsgStateUpdate, Payload: gs})
 }

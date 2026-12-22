@@ -20,8 +20,10 @@ RUN go build -o muehle .
 
 FROM alpine:latest
 WORKDIR /app
-COPY --from=builder /app/muehle .
+RUN apk add --no-cache su-exec && adduser -D -H app
+COPY --from=builder /app/muehle /app/docker-entrypoint.sh ./
 ARG PORT=8080
 ENV PORT=${PORT}
 EXPOSE ${PORT}
+ENTRYPOINT ["./docker-entrypoint.sh"]
 CMD ["./muehle"]

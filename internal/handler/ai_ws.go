@@ -3,6 +3,8 @@ package handler
 import (
 	"encoding/json"
 	"log"
+	"net/http"
+	"runtime"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,19 +18,44 @@ const (
 	aiWriteWait  = 10 * time.Second
 	aiPongWait   = 60 * time.Second
 	aiPingPeriod = (aiPongWait * 9) / 10
+
+	maxAISessions      = 200
+	maxAISessionsPerIP = 20
 )
 
 // AIWSHandler creates single-player AI game sessions over WebSocket.
-type AIWSHandler struct{}
+type AIWSHandler struct {
+	upgrader *websocket.Upgrader
+	sessions *sessionLimiter
+	searches chan struct{} // bounds the number of concurrent move searches
+}
 
-func NewAIWS() *AIWSHandler { return &AIWSHandler{} }
+func NewAIWS(upgrader *websocket.Upgrader) *AIWSHandler {
+	return &AIWSHandler{
+		upgrader: upgrader,
+		sessions: &sessionLimiter{
+			perIP:    map[string]int{},
+			maxTotal: maxAISessions,
+			maxPerIP: maxAISessionsPerIP,
+		},
+		// Leave CPU time for multiplayer games.
+		searches: make(chan struct{}, max(1, runtime.NumCPU()/2)),
+	}
+}
 
 func (h *AIWSHandler) Handle(c *gin.Context) {
 	difficulty := c.DefaultQuery("difficulty", "medium")
 	depth, easy := difficultySettings(difficulty)
 
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	ip := c.ClientIP()
+	if !h.sessions.acquire(ip) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Too many AI games"})
+		return
+	}
+
+	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
+		h.sessions.release(ip)
 		return
 	}
 
@@ -39,10 +66,14 @@ func (h *AIWSHandler) Handle(c *gin.Context) {
 		easy:     easy,
 		conn:     conn,
 		send:     make(chan []byte, 64),
+		searches: h.searches,
 	}
 
 	go s.writePump()
-	go s.readPump(difficulty)
+	go func() {
+		defer h.sessions.release(ip)
+		s.readPump(difficulty)
+	}()
 }
 
 func difficultySettings(d string) (depth int, easy bool) {
@@ -76,6 +107,7 @@ type aiSession struct {
 	easy     bool
 	conn     *websocket.Conn
 	send     chan []byte
+	searches chan struct{}
 }
 
 func (s *aiSession) enqueue(msg model.ServerMessage) {
@@ -207,7 +239,9 @@ func (s *aiSession) handleHumanMove(msg model.ClientMessage) {
 	for s.gs.Phase != game.PhaseOver && s.gs.Turn == s.aiPlayer {
 		time.Sleep(450 * time.Millisecond)
 
+		s.searches <- struct{}{}
 		move := aiengine.BestMove(s.gs, s.aiPlayer, s.depth, s.easy)
+		<-s.searches
 		switch move.Type {
 		case "place":
 			game.ApplyPlace(s.gs, move.Pos, s.aiPlayer)

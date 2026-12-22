@@ -69,6 +69,12 @@ const MILLS = [
   [1,9,17],[3,11,19],[5,13,21],[7,15,23],
 ];
 
+// Close codes from internal/hub: reconnecting would not help.
+const CLOSE_REASONS = { 4403: 'gone', 4404: 'gone', 4409: 'replaced' };
+
+// Matches the server's grace period for reconnecting players.
+const RECONNECT_WINDOW_MS = 60_000;
+
 // ─── Alpine component ─────────────────────────────────────────────────────────
 
 function muehleGame() {
@@ -93,7 +99,13 @@ function muehleGame() {
     statusMsg: '',
     gameOverStats: [],
     myWon: false,
+    winner: 0,          // 1 or 2 once the game is over
+    overReason: '',     // 'abandoned' if the loser did not come back
+    abandonReason: '',  // opponent | connection | gone | replaced
     opponentGone: false,
+    reconnecting: false,
+    _lostAt: 0,         // when the connection was lost; 0 = connected
+    _retries: 0,
     rematchRequested: false, // this player clicked Rematch
     rematchOffered: false,   // opponent wants a rematch
     muted: false,
@@ -110,6 +122,7 @@ function muehleGame() {
 
     // ── lifecycle ──────────────────────────────────────────────────────────────
 
+    // Called by Alpine automatically; do not add x-init="init()" as well.
     init() {
       this.shareLink = window.location.href;
       this.muted = localStorage.getItem('muehle_muted') === '1';
@@ -130,22 +143,70 @@ function muehleGame() {
       }
       this.ws = new WebSocket(url);
 
-      this.ws.onopen = () => { /* connected */ };
-
       this.ws.onmessage = (evt) => {
-        const msg = JSON.parse(evt.data);
-        this.handleServerMessage(msg);
+        // Only a message proves that the server accepted the connection.
+        this._lostAt = 0;
+        this._retries = 0;
+        this.reconnecting = false;
+        this.handleServerMessage(JSON.parse(evt.data));
       };
 
-      this.ws.onerror = () => {
-        this.statusMsg = 'Connection error';
-      };
+      this.ws.onclose = (evt) => this.handleClose(evt);
+    },
 
-      this.ws.onclose = () => {
-        if (this.phase !== 'over' && this.phase !== 'abandoned') {
-          this.phase = 'abandoned';
-        }
-      };
+    handleClose(evt) {
+      if (this.phase === 'abandoned') return;
+      if (this.phase === 'over') {
+        this.opponentGone = true; // no rematch without a connection
+        return;
+      }
+      const reason = CLOSE_REASONS[evt.code];
+      if (reason) return this._abandon(reason);
+      // AI games live and die with their connection.
+      if (this.aiDifficulty) return this._abandon('connection');
+
+      const now = Date.now();
+      if (!this._lostAt) this._lostAt = now;
+      if (now - this._lostAt > RECONNECT_WINDOW_MS) return this._abandon('connection');
+
+      this.reconnecting = true;
+      this.selected = null;
+      const delay = Math.min(500 * 2 ** this._retries++, 5000);
+      setTimeout(() => this.connect(token), delay);
+    },
+
+    _abandon(reason) {
+      this.abandonReason = reason;
+      this.reconnecting = false;
+      this.phase = 'abandoned';
+      this._stopTimer();
+    },
+
+    get abandonText() {
+      return {
+        connection: 'Connection lost',
+        gone: 'This game is no longer available',
+        replaced: 'This game was opened in another tab',
+      }[this.abandonReason] || 'Opponent has left the game';
+    },
+
+    get overTitle() {
+      if (this.spectator) return `${this.playerNames[this.winner - 1] || 'Player ' + this.winner} won`;
+      return this.myWon ? 'You won!' : 'Defeat';
+    },
+
+    get overText() {
+      if (this.overReason === 'abandoned') {
+        return this.spectator ? 'The opponent left the game' : 'Your opponent left the game';
+      }
+      if (this.spectator) return 'The game is over';
+      return this.myWon ? 'Congratulations!' : 'Better luck next time';
+    },
+
+    get rematchLabel() {
+      if (this.opponentGone) return 'Opponent left';
+      if (this.rematchRequested) return 'Waiting …';
+      return this.rematchOffered ? 'Accept rematch ✓' : 'Rematch';
     },
 
     // ── server message handling ────────────────────────────────────────────────
@@ -170,6 +231,7 @@ function muehleGame() {
             }
           }
           this.phase = 'playing';
+          this.opponentGone = false;
           this.rematchRequested = false;
           this.rematchOffered = false;
           this.selected = null;
@@ -186,11 +248,14 @@ function muehleGame() {
           break;
 
         case 'game_over':
-          this.myWon = msg.payload.winner === this.myPlayer;
+          this.winner = msg.payload.winner;
+          this.overReason = msg.payload.reason || '';
+          if (this.overReason === 'abandoned') this.opponentGone = true;
+          this.myWon = this.winner === this.myPlayer;
           this.gameOverStats = msg.payload.stats || [];
           this.phase = 'over';
           this._stopTimer();
-          if (this._sounds) setTimeout(() => this._sounds[this.myWon ? 'win' : 'lose'](), 200);
+          if (this._sounds) setTimeout(() => this._sounds[this.myWon || this.spectator ? 'win' : 'lose'](), 200);
           break;
 
         case 'error':
@@ -199,8 +264,7 @@ function muehleGame() {
           break;
 
         case 'opponent_left':
-          this.phase = 'abandoned';
-          this._stopTimer();
+          this._abandon('opponent');
           break;
 
         case 'opponent_disconnected':
@@ -275,7 +339,7 @@ function muehleGame() {
 
     handlePositionClick(pos) {
       if (this.spectator) return;
-      if (!this.gs || this.phase !== 'playing') return;
+      if (!this.gs || this.phase !== 'playing' || this.reconnecting) return;
       const gs = this.gs;
       if (gs.Turn !== this.myPlayer) return;
 
@@ -424,7 +488,7 @@ function muehleGame() {
     },
 
     requestRematch() {
-      if (this.rematchRequested) return;
+      if (this.rematchRequested || this.opponentGone) return;
       this.rematchRequested = true;
       this.send({ type: 'rematch' });
     },

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -55,11 +56,11 @@ func TestRecordResult_UpdatesWinsLossesAndElo(t *testing.T) {
 	}
 	defer repo.Close()
 
-	if err := repo.Upsert("alice"); err != nil {
-		t.Fatalf("upsert alice: %v", err)
+	if _, err := repo.Claim("alice", ""); err != nil {
+		t.Fatalf("claim alice: %v", err)
 	}
-	if err := repo.Upsert("bob"); err != nil {
-		t.Fatalf("upsert bob: %v", err)
+	if _, err := repo.Claim("bob", ""); err != nil {
+		t.Fatalf("claim bob: %v", err)
 	}
 
 	wDelta, lDelta, err := repo.RecordResult("alice", "bob")
@@ -145,5 +146,70 @@ func TestRecordResult_AutoCreatesUnknownPlayers(t *testing.T) {
 	p, err := repo.Get("new1")
 	if err != nil || p == nil {
 		t.Fatal("new1 should have been created by RecordResult")
+	}
+}
+
+func TestRecordResult_RejectsSamePlayer(t *testing.T) {
+	repo, err := NewPlayerRepository(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory db: %v", err)
+	}
+	defer repo.Close()
+
+	if _, _, err := repo.RecordResult("alice", "alice"); !errors.Is(err, ErrSamePlayer) {
+		t.Errorf("expected ErrSamePlayer, got %v", err)
+	}
+}
+
+// ── Claim / Authenticate ──────────────────────────────────────────────────────
+
+func TestClaim(t *testing.T) {
+	repo, err := NewPlayerRepository(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory db: %v", err)
+	}
+	defer repo.Close()
+
+	token, err := repo.Claim("alice", "")
+	if err != nil || token == "" {
+		t.Fatalf("first claim: token=%q err=%v", token, err)
+	}
+	if again, err := repo.Claim("alice", token); err != nil || again != token {
+		t.Errorf("owner should keep the token, got %q, %v", again, err)
+	}
+	for _, wrong := range []string{"", "wrong"} {
+		if _, err := repo.Claim("alice", wrong); !errors.Is(err, ErrNameTaken) {
+			t.Errorf("claim with token %q: expected ErrNameTaken, got %v", wrong, err)
+		}
+		if ok, _ := repo.Authenticate("alice", wrong); ok {
+			t.Errorf("token %q must not authenticate", wrong)
+		}
+	}
+	if ok, err := repo.Authenticate("alice", token); err != nil || !ok {
+		t.Errorf("valid token rejected: %v", err)
+	}
+}
+
+func TestClaim_LegacyPlayerKeepsStats(t *testing.T) {
+	repo, err := NewPlayerRepository(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory db: %v", err)
+	}
+	defer repo.Close()
+
+	if _, err := repo.db.Exec(`INSERT INTO players (name, elo, wins) VALUES ('old', 1350, 7)`); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := repo.Authenticate("old", ""); ok {
+		t.Error("unclaimed name must not authenticate with an empty token")
+	}
+	if _, err := repo.Claim("old", ""); err != nil {
+		t.Fatalf("claim legacy name: %v", err)
+	}
+	if p, _ := repo.Get("old"); p == nil || p.Elo != 1350 || p.Wins != 7 {
+		t.Errorf("stats changed: %+v", p)
+	}
+	if _, err := repo.Claim("old", ""); !errors.Is(err, ErrNameTaken) {
+		t.Errorf("second claim: expected ErrNameTaken, got %v", err)
 	}
 }
