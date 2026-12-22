@@ -354,3 +354,115 @@ func TestParseDifficulty(t *testing.T) {
 		}
 	}
 }
+
+// getPage requests a page like a browser would, with the given cookies.
+func getPage(t *testing.T, handle gin.HandlerFunc, target string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	c, engine := gin.CreateTestContext(w)
+	engine.GET("/*path", handle)
+	c.Request = httptest.NewRequest(http.MethodGet, target, nil)
+	for _, cookie := range cookies {
+		c.Request.AddCookie(cookie)
+	}
+	engine.ServeHTTP(w, c.Request)
+	return w
+}
+
+func TestStaticPagesRender(t *testing.T) {
+	page := newTestPage(t)
+	for name, tc := range map[string]struct {
+		handle   gin.HandlerFunc
+		target   string
+		want     string
+		diagrams int
+	}{
+		"start":      {page.Index, "/", "Play a friend or the computer", 1},
+		"invitation": {page.Index, "/?next=%2Fgame%2Fabc", "You have been invited", 1},
+		"rules":      {page.Rules, "/rules", "for 50 moves", 5},
+	} {
+		w := getPage(t, tc.handle, tc.target)
+		body := w.Body.String()
+		if w.Code != http.StatusOK || !strings.Contains(body, tc.want) {
+			t.Errorf("%s: status %d, %q missing", name, w.Code, tc.want)
+		}
+		if got := strings.Count(body, "board-art diagram"); got != tc.diagrams {
+			t.Errorf("%s: got %d diagrams, want %d", name, got, tc.diagrams)
+		}
+		if strings.Contains(body, "ZgotmplZ") {
+			t.Errorf("%s: template rejected a value", name)
+		}
+	}
+}
+
+func TestLobbyExplainsUnavailableGame(t *testing.T) {
+	repo, err := repository.NewPlayerRepository(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	token, err := repo.Claim("ann", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := []*http.Cookie{{Name: nameCookie, Value: "ann"}, {Name: tokenCookie, Value: token}}
+	page := newTestPage(t)
+	page.repo, page.hub = repo, hub.New(repo)
+
+	target := getPage(t, page.Game, "/game/nope", cookies...).Header().Get("Location")
+	if target != "/lobby?gone=1" {
+		t.Fatalf("got redirect to %q", target)
+	}
+	const notice = "That game is not open to you"
+	if !strings.Contains(getPage(t, page.Lobby, target, cookies...).Body.String(), notice) {
+		t.Error("the lobby does not explain why the game did not open")
+	}
+	if strings.Contains(getPage(t, page.Lobby, "/lobby", cookies...).Body.String(), notice) {
+		t.Error("notice shown without a reason")
+	}
+}
+
+func TestDiagramsShowTheRules(t *testing.T) {
+	positions := func(list []BoardPos) string {
+		var out []string
+		for _, p := range list {
+			out = append(out, fmt.Sprint(p.I))
+		}
+		return strings.Join(out, " ")
+	}
+	if got := positions(movingDiagram.Targets); got != "1 8 17" {
+		t.Errorf("moving: got targets %s", got)
+	}
+	if got, want := len(flyingDiagram.Targets), 24-3-5; got != want {
+		t.Errorf("flying: got %d targets, want %d", got, want)
+	}
+	if got := positions(millDiagram.Removable); got != "19 1" {
+		t.Errorf("mill: got removable %s", got)
+	}
+	if len(millDiagram.Mills) != 2 {
+		t.Errorf("mill: got %d mills, want one per player", len(millDiagram.Mills))
+	}
+	if moves := game.ValidMoves(blockedDiagram.state, 1); len(moves) != 0 {
+		t.Errorf("blocked: white can still move: %v", moves)
+	}
+}
+
+func TestNameLengthCountsCharacters(t *testing.T) {
+	repo, err := repository.NewPlayerRepository(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	for name, want := range map[string]int{
+		strings.Repeat("ü", 30): http.StatusOK,
+		strings.Repeat("ü", 31): http.StatusBadRequest,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"`+name+`"}`))
+		NewLobby(nil, repo).Register(c)
+		if w.Code != want {
+			t.Errorf("%d characters: got %d, want %d", len([]rune(name)), w.Code, want)
+		}
+	}
+}

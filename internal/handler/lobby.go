@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/hub"
@@ -34,7 +35,7 @@ func (h *LobbyHandler) Register(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Name must not be empty"})
 		return
 	}
-	if len(name) > 30 {
+	if utf8.RuneCountInString(name) > 30 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Name too long (max. 30 characters)"})
 		return
 	}

@@ -1,0 +1,82 @@
+{{/* Drawing of the board, shared by the game and the small boards on other pages. */}}
+
+{{define "board-defs"}}
+  <defs>
+    <linearGradient id="boardSurface" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" style="stop-color:var(--board-light)"/>
+      <stop offset="1" style="stop-color:var(--board-dark)"/>
+    </linearGradient>
+    <pattern id="grain" width="770" height="96" patternUnits="userSpaceOnUse">
+      <g fill="none" stroke="#1a0d05" stroke-width="1.4">
+        <path d="M0 9C130 2 240 18 385 10S640 2 770 9"/>
+        <path d="M0 26C160 34 260 18 385 27S620 36 770 26" stroke-width="2.4"/>
+        <path d="M0 41C120 38 280 48 385 41S660 34 770 41"/>
+        <path d="M0 63C180 54 250 72 385 62S610 54 770 63" stroke-width="3"/>
+        <path d="M0 83C140 88 270 77 385 84S650 90 770 83"/>
+      </g>
+    </pattern>
+    <radialGradient id="whiteStone" cx="36%" cy="28%" r="78%">
+      <stop offset="0" style="stop-color:var(--white-1)"/>
+      <stop offset="0.6" style="stop-color:var(--white-2)"/>
+      <stop offset="1" style="stop-color:var(--white-3)"/>
+    </radialGradient>
+    <radialGradient id="blackStone" cx="36%" cy="28%" r="78%">
+      <stop offset="0" style="stop-color:var(--black-1)"/>
+      <stop offset="0.6" style="stop-color:var(--black-2)"/>
+      <stop offset="1" style="stop-color:var(--black-3)"/>
+    </radialGradient>
+    <g id="stone-1" class="stone">
+      <ellipse class="shadow" cx="6" cy="12" rx="26" ry="22" fill="#000" opacity="0.38"/>
+      <g class="lift">
+        <circle cy="5" r="24" style="fill:var(--white-3)"/>
+        <circle cy="-2" r="24" fill="url(#whiteStone)"/>
+        <circle cy="-2" r="15" fill="none" stroke-width="2" stroke-opacity="0.45" style="stroke:var(--white-3)"/>
+        <path d="M-17-12A21 21 0 0 1 8-21" fill="none" stroke="#fff" stroke-opacity="0.8" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+    </g>
+    <g id="stone-2" class="stone">
+      <ellipse class="shadow" cx="6" cy="12" rx="26" ry="22" fill="#000" opacity="0.38"/>
+      <g class="lift">
+        <circle cy="5" r="24" style="fill:var(--black-3)"/>
+        <circle cy="-2" r="24" fill="url(#blackStone)"/>
+        <circle cy="-2" r="15" fill="none" stroke-width="2" stroke-opacity="0.45" style="stroke:var(--black-3)"/>
+        <path d="M-17-12A21 21 0 0 1 8-21" fill="none" stroke="#fff" stroke-opacity="0.3" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+    </g>
+    <g id="boardLines">
+      {{range .Lines}}<line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}"/>{{end}}
+    </g>
+    {{/* Rules with .board-art do not reach into <use>, hence the style here. */}}
+    <g id="boardHoles" style="fill:var(--groove)">
+      {{range .Positions}}<circle class="hole" cx="{{.X}}" cy="{{.Y}}" r="9"/>{{end}}
+    </g>
+  </defs>
+{{end}}
+
+{{define "board-grooves"}}
+  <use href="#boardLines" class="groove-light" transform="translate(1.5 2)" stroke-linecap="round"/>
+  <use href="#boardLines" class="groove" stroke-linecap="round"/>
+  <use href="#boardHoles"/>
+{{end}}
+
+{{/* Once per page, before the first "diagram". */}}
+{{define "diagram-defs"}}
+<svg class="board-art absolute" width="0" height="0" aria-hidden="true">
+{{template "board-defs" .}}
+</svg>
+{{end}}
+
+{{define "diagram"}}
+<svg class="board-art diagram" viewBox="0 0 600 610" role="img" aria-label="{{.Label}}">
+  <rect class="edge" x="1" y="17" width="598" height="592" rx="24"/>
+  <rect class="surface" x="1" y="1" width="598" height="592" rx="24"/>
+  <rect x="1" y="1" width="598" height="592" rx="24" fill="url(#grain)" style="opacity:var(--grain)"/>
+  {{template "board-grooves"}}
+  <g class="mills">{{range .Mills}}<line {{if $.Animated}}class="is-new" {{end}}pathLength="1" x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}"/>{{end}}</g>
+  {{range .Targets}}<circle class="mark is-target" cx="{{.X}}" cy="{{.Y}}" r="14"/>{{end}}
+  {{range .White}}<use href="#stone-1" transform="translate({{.X}} {{.Y}}) scale(1.2)"/>{{end}}
+  {{range .Black}}<use href="#stone-2" transform="translate({{.X}} {{.Y}}) scale(1.2)"/>{{end}}
+  {{range .Marked}}<circle class="mark is-selected" cx="{{.X}}" cy="{{.Y}}" r="37"/>{{end}}
+  {{range .Removable}}<circle class="mark is-removable" cx="{{.X}}" cy="{{.Y}}" r="37"/>{{end}}
+</svg>
+{{end}}

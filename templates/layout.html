@@ -16,85 +16,26 @@
       font-display: swap;
       src: url('{{asset "fonts/inter.woff2"}}') format('woff2');
     }
-    body { font-family: 'Inter', sans-serif; }
-    [x-cloak], .is-hidden { display: none !important; }
-
-    .glass {
-      background: rgba(255,255,255,0.05);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 1rem;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
-    }
-    .btn-primary {
-      background: linear-gradient(135deg, #e8a045, #d4863a);
-      color: #0f0e17;
-      font-weight: 600;
-      padding: 0.625rem 1.5rem;
-      border-radius: 0.5rem;
-      transition: all 0.2s;
-      box-shadow: 0 4px 15px rgba(232,160,69,0.3);
-    }
-    .btn-primary:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 6px 20px rgba(232,160,69,0.45);
-    }
-    .btn-secondary {
-      background: rgba(255,255,255,0.08);
-      border: 1px solid rgba(255,255,255,0.15);
-      color: #fffffe;
-      font-weight: 500;
-      padding: 0.625rem 1.5rem;
-      border-radius: 0.5rem;
-      transition: all 0.2s;
-    }
-    .btn-secondary:hover {
-      background: rgba(255,255,255,0.14);
-    }
-    .input-field {
-      background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.12);
-      color: #fffffe;
-      border-radius: 0.5rem;
-      padding: 0.625rem 1rem;
-      width: 100%;
-      transition: border-color 0.2s;
-    }
-    .input-field:focus {
-      outline: none;
-      border-color: #e8a045;
-      box-shadow: 0 0 0 3px rgba(232,160,69,0.15);
-    }
-    .input-field::placeholder { color: #6b7280; }
-
   </style>
 </head>
-<body class="min-h-full flex flex-col" style="background:#0f0e17; color:#fffffe;">
+<body class="min-h-full flex flex-col bg-page text-ink">
 
-  <!-- Navigation -->
-  <nav class="border-b" style="border-color:rgba(255,255,255,0.06); background:rgba(15,14,23,0.85); backdrop-filter:blur(8px);">
-    <div class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
-      <a href="/lobby" class="flex items-center gap-2 text-lg font-bold tracking-wide" style="color:#e8a045;">
-        <span>⬡</span> Mühle
+  <header class="border-b border-white/10">
+    <nav class="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between" aria-label="Main">
+      <a href="/lobby" class="flex items-center gap-2.5 min-h-11 text-lg font-bold">
+        <img src="{{asset "favicon.svg"}}" alt="" width="28" height="28">Mühle
       </a>
-      <div class="flex items-center gap-6 text-sm font-medium" style="color:#a7a9be;">
-        <a href="/lobby"      class="hover:text-white transition-colors">Lobby</a>
-        <a href="/highscores" class="hover:text-white transition-colors">Highscores</a>
-        <a href="/rules"      class="hover:text-white transition-colors">Rules</a>
+      <div class="flex items-center -mr-2.5 text-sm font-medium">
+        <a href="/lobby" class="nav-link" {{if eq .Page "lobby"}}aria-current="page"{{end}}>Lobby</a>
+        <a href="/highscores" class="nav-link" {{if eq .Page "highscores"}}aria-current="page"{{end}}>Highscores</a>
+        <a href="/rules" class="nav-link" {{if eq .Page "rules"}}aria-current="page"{{end}}>Rules</a>
       </div>
-    </div>
-  </nav>
+    </nav>
+  </header>
 
-  <!-- Content -->
-  <main class="flex-1">
+  <main class="flex-1 flex flex-col">
     {{block "content" .}}{{end}}
   </main>
-
-  <!-- Footer -->
-  <footer class="text-center py-4 text-xs" style="color:#3d3d5c;">
-    Mühle — Nine Men's Morris
-  </footer>
 
 </body>
 </html>

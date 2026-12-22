@@ -1,3 +1,15 @@
 @import "tailwindcss";
+@import "./base.css";
 @import "./board.css";
 @import "./highscores.css";
+@import "./pages.css";
+
+@theme static {
+  --font-sans: "Inter", sans-serif;
+  --color-page: #0f0e17;
+  --color-ink: #fffffe;
+  --color-muted: #a7a9be;
+  --color-accent: #e8a045;
+  --color-danger: #f0866c;
+  --color-sand: #f3dfc0; /* secondary text on wood */
+}

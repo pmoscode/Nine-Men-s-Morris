@@ -2,7 +2,7 @@
 {{define "content"}}
 <div
   id="muehle-root"
-  class="max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-4"
+  class="w-full max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-4"
   data-room-id="{{.RoomID}}"
   data-player-name="{{.PlayerName}}"
   data-token="{{.Token}}"
@@ -22,51 +22,53 @@
     <div class="glass px-3 sm:px-4 py-2.5 flex items-center gap-3 flex-1 min-w-0 transition-all"
          :class="isToMove(1) ? 'ring-1 ring-amber-400/60' : ''">
       <span class="player-stone is-white"></span>
-      <p class="text-sm font-semibold truncate min-w-0" style="color:#fffffe;" x-text="playerNames[0] || 'Player 1'"></p>
+      <p class="text-sm font-semibold truncate min-w-0" x-text="playerNames[0] || 'Player 1'"></p>
       <p class="sr-only"><span x-text="gs ? gs.ToPlace[0] : 9"></span> stones in hand,
         <span x-text="gs ? gs.OnBoard1 : 0"></span> on the board</p>
       <span :class="isToMove(1) ? '' : 'is-hidden'" x-cloak class="ml-auto shrink-0">
-        <span class="hidden sm:inline text-xs px-2 py-0.5 rounded" style="background:#e8a04520;color:#e8a045;">To move</span>
-        <span class="sm:hidden block w-2 h-2 rounded-full" style="background:#e8a045;"></span>
+        <span class="hidden sm:inline text-xs px-2 py-0.5 rounded bg-accent/15 text-accent">To move</span>
+        <span class="sm:hidden block w-2 h-2 rounded-full bg-accent"></span>
       </span>
     </div>
     <div class="text-center hidden md:block shrink-0">
-      <p class="text-xs font-medium uppercase tracking-widest" style="color:#a7a9be;" x-text="phaseLabel"></p>
-      <p x-show="startedAt > 0" class="text-sm font-mono font-medium" style="color:#fffffe;" x-text="timeLabel"></p>
+      <p class="text-xs font-medium text-muted" x-text="phaseLabel"></p>
+      <p x-show="startedAt > 0" class="text-sm font-mono font-medium" x-text="timeLabel"></p>
     </div>
     <div class="glass px-3 sm:px-4 py-2.5 flex items-center gap-3 flex-1 min-w-0 transition-all"
          :class="isToMove(2) ? 'ring-1 ring-amber-400/60' : ''">
       <span class="player-stone is-black"></span>
-      <p class="text-sm font-semibold truncate min-w-0" style="color:#fffffe;" x-text="playerNames[1] || 'Player 2'"></p>
+      <p class="text-sm font-semibold truncate min-w-0" x-text="playerNames[1] || 'Player 2'"></p>
       <p class="sr-only"><span x-text="gs ? gs.ToPlace[1] : 9"></span> stones in hand,
         <span x-text="gs ? gs.OnBoard2 : 0"></span> on the board</p>
       <span :class="isToMove(2) ? '' : 'is-hidden'" x-cloak class="ml-auto shrink-0">
-        <span class="hidden sm:inline text-xs px-2 py-0.5 rounded" style="background:#e8a04520;color:#e8a045;">To move</span>
-        <span class="sm:hidden block w-2 h-2 rounded-full" style="background:#e8a045;"></span>
+        <span class="hidden sm:inline text-xs px-2 py-0.5 rounded bg-accent/15 text-accent">To move</span>
+        <span class="sm:hidden block w-2 h-2 rounded-full bg-accent"></span>
       </span>
     </div>
   </div>
 
   <!-- ── Status message ───────────────────────────────────────────────── -->
   <div :class="finished ? 'is-hidden' : ''" class="flex items-center justify-center min-h-7 mb-2" aria-live="polite">
-    <p class="text-sm font-medium text-center" style="color:#e8a045;" x-text="statusMsg"></p>
+    <p class="text-sm font-medium text-center text-accent" x-text="statusMsg"></p>
   </div>
 
   <!-- ── Result ───────────────────────────────────────────────────────── -->
   <section :class="finished ? '' : 'is-hidden'" x-cloak role="status"
            class="glass mb-2 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-3">
     <div class="flex items-center gap-3 flex-1 min-w-52">
-      <span class="text-3xl" aria-hidden="true" x-text="resultIcon"></span>
+      <span class="flex gap-1" style="--stone:2rem" aria-hidden="true">
+        <template x-for="p in resultStones" :key="p"><span class="disc" :class="p === 1 ? 'is-white' : 'is-black'"></span></template>
+      </span>
       <div>
-        <h2 class="text-lg font-bold leading-tight" style="color:#fffffe;" x-text="phase === 'over' ? overTitle : abandonText"></h2>
-        <p x-show="phase === 'over'" class="text-sm" style="color:#a7a9be;" x-text="overText"></p>
+        <h2 class="text-lg font-bold leading-tight" x-text="phase === 'over' ? overTitle : abandonText"></h2>
+        <p x-show="phase === 'over'" class="text-sm text-muted" x-text="overText"></p>
       </div>
     </div>
     <div x-show="gameOverStats.length" class="text-sm">
       <template x-for="s in gameOverStats" :key="s.name">
         <p class="flex justify-between gap-4">
-          <span class="truncate max-w-40" style="color:#fffffe;" x-text="s.name"></span>
-          <span class="font-mono whitespace-nowrap" style="color:#a7a9be;">
+          <span class="truncate max-w-40" x-text="s.name"></span>
+          <span class="font-mono whitespace-nowrap text-muted">
             <span x-text="s.elo"></span>
             <span :style="s.eloDelta >= 0 ? 'color:#4ade80' : 'color:#f87171'"
                   x-text="(s.eloDelta >= 0 ? '+' : '') + s.eloDelta"></span>
@@ -87,13 +89,13 @@
 
   <!-- ── Own connection lost notice ───────────────────────────────────── -->
   <div :class="reconnecting ? '' : 'is-hidden'" x-cloak class="text-center mb-2" role="status">
-    <p class="text-xs" style="color:#f87171;">⚠ Connection lost – reconnecting …</p>
+    <p class="text-xs text-danger">Connection lost – reconnecting …</p>
   </div>
 
   <!-- ── Opponent temporarily disconnected notice ──────────────────────── -->
   <div :class="opponentGone && phase === 'playing' && !reconnecting ? '' : 'is-hidden'" x-cloak class="text-center mb-2">
-    <p class="text-xs" style="color:#a7a9be;">
-      ⚠ Connection to opponent interrupted – waiting for reconnect …
+    <p class="text-xs text-muted">
+      Connection to opponent interrupted – waiting for reconnect …
     </p>
   </div>
 
@@ -101,71 +103,25 @@
   <div class="board-stage" :class="tilted ? 'is-tilted' : ''">
 
   <!-- Waiting overlay (over the board) -->
-  <div :class="phase === 'waiting' || phase === 'connecting' ? '' : 'is-hidden'" x-cloak
-       class="absolute inset-0 z-10 rounded-2xl flex flex-col items-center justify-center gap-3"
-       style="background:rgba(15,14,23,0.78);backdrop-filter:blur(3px);">
-    <div class="flex gap-2">
-      <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
-      <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
-      <span class="w-2.5 h-2.5 rounded-full" style="background:#e8a045;"></span>
-    </div>
-    <p class="text-sm font-medium" style="color:#fffffe;"
-       x-text="spectator ? 'Game starting …' : (aiDifficulty ? 'Loading AI …' : 'Waiting for opponent …')"></p>
-    <div x-show="!spectator && !aiDifficulty" class="flex gap-2 mt-1">
-      <input :value="shareLink" class="input-field text-xs w-44" readonly @click="$el.select()">
-      <button @click="copyLink" class="btn-secondary px-2 text-xs">
-        <span x-text="copied ? '✓' : 'Copy'"></span>
-      </button>
+  <div :class="phase === 'waiting' || phase === 'connecting' ? '' : 'is-hidden'" x-cloak class="waiting-room">
+    <p x-show="phase === 'connecting' || spectator" class="text-lg font-semibold">Loading the game …</p>
+    <div x-show="phase === 'waiting' && !spectator" class="w-full max-w-sm">
+      <div class="seats mb-6">
+        <span class="seat"><span class="disc is-white"></span><span class="seat-name" x-text="myName"></span></span>
+        <span class="seat"><span class="disc-hole is-calling"></span><span class="seat-name text-muted">Free seat</span></span>
+      </div>
+      <h1 class="text-xl font-bold">Waiting for your opponent</h1>
+      <p class="mt-1 mb-4 text-sm text-muted">Send them this link. The game starts as soon as they open it.</p>
+      <div class="flex gap-2">
+        <input x-ref="link" :value="shareLink" class="input-field text-sm" aria-label="Link to this game" readonly @click="$el.select()">
+        <button type="button" @click="copyLink" class="btn-primary shrink-0 text-sm" x-text="copied ? 'Copied' : 'Copy link'"></button>
+      </div>
+      <p class="mt-3 text-sm text-muted">Or tell them the code <strong class="text-ink font-mono" x-text="roomID"></strong></p>
     </div>
   </div>
 
-    <svg id="board" class="board" viewBox="-85 -5 770 625" role="group" aria-label="Nine Men's Morris board">
-      <defs>
-        <linearGradient id="boardSurface" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" style="stop-color:var(--board-light)"/>
-          <stop offset="1" style="stop-color:var(--board-dark)"/>
-        </linearGradient>
-        <pattern id="grain" width="770" height="96" patternUnits="userSpaceOnUse">
-          <g fill="none" stroke="#1a0d05" stroke-width="1.4">
-            <path d="M0 9C130 2 240 18 385 10S640 2 770 9"/>
-            <path d="M0 26C160 34 260 18 385 27S620 36 770 26" stroke-width="2.4"/>
-            <path d="M0 41C120 38 280 48 385 41S660 34 770 41"/>
-            <path d="M0 63C180 54 250 72 385 62S610 54 770 63" stroke-width="3"/>
-            <path d="M0 83C140 88 270 77 385 84S650 90 770 83"/>
-          </g>
-        </pattern>
-        <radialGradient id="whiteStone" cx="36%" cy="28%" r="78%">
-          <stop offset="0" style="stop-color:var(--white-1)"/>
-          <stop offset="0.6" style="stop-color:var(--white-2)"/>
-          <stop offset="1" style="stop-color:var(--white-3)"/>
-        </radialGradient>
-        <radialGradient id="blackStone" cx="36%" cy="28%" r="78%">
-          <stop offset="0" style="stop-color:var(--black-1)"/>
-          <stop offset="0.6" style="stop-color:var(--black-2)"/>
-          <stop offset="1" style="stop-color:var(--black-3)"/>
-        </radialGradient>
-        <g id="stone-1" class="stone">
-          <ellipse class="shadow" cx="6" cy="12" rx="26" ry="22" fill="#000" opacity="0.38"/>
-          <g class="lift">
-            <circle cy="5" r="24" style="fill:var(--white-3)"/>
-            <circle cy="-2" r="24" fill="url(#whiteStone)"/>
-            <circle cy="-2" r="15" fill="none" stroke-width="2" stroke-opacity="0.45" style="stroke:var(--white-3)"/>
-            <path d="M-17-12A21 21 0 0 1 8-21" fill="none" stroke="#fff" stroke-opacity="0.8" stroke-width="2.5" stroke-linecap="round"/>
-          </g>
-        </g>
-        <g id="stone-2" class="stone">
-          <ellipse class="shadow" cx="6" cy="12" rx="26" ry="22" fill="#000" opacity="0.38"/>
-          <g class="lift">
-            <circle cy="5" r="24" style="fill:var(--black-3)"/>
-            <circle cy="-2" r="24" fill="url(#blackStone)"/>
-            <circle cy="-2" r="15" fill="none" stroke-width="2" stroke-opacity="0.45" style="stroke:var(--black-3)"/>
-            <path d="M-17-12A21 21 0 0 1 8-21" fill="none" stroke="#fff" stroke-opacity="0.3" stroke-width="2.5" stroke-linecap="round"/>
-          </g>
-        </g>
-        <g id="boardLines">
-          {{range .Lines}}<line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}"/>{{end}}
-        </g>
-      </defs>
+    <svg id="board" class="board board-art" viewBox="-85 -5 770 625" role="group" aria-label="Nine Men's Morris board">
+      {{template "board-defs" .}}
 
       <!-- Wooden body; trays sit beside the board, on narrow screens above and below it -->
       <g class="landscape">
@@ -185,9 +141,7 @@
       </g>
 
       <!-- Milled lines: a light copy below the dark one makes them look engraved -->
-      <use href="#boardLines" class="groove-light" transform="translate(1.5 2)" stroke-linecap="round"/>
-      <use href="#boardLines" class="groove" stroke-linecap="round"/>
-      {{range .Positions}}<circle class="hole" cx="{{.X}}" cy="{{.Y}}" r="9"/>{{end}}
+      {{template "board-grooves"}}
 
       <!-- Filled in by static/js/board.js -->
       <g class="mills"></g>
@@ -213,11 +167,16 @@
       </template>
     </div>
     <div class="flex items-center">
-      <span x-show="spectator" x-cloak class="text-xs px-2 py-0.5 rounded" style="background:#e8a04520;color:#e8a045;">👁 <span class="hidden sm:inline">Spectator</span></span>
+<span x-show="spectator" x-cloak class="text-xs px-2 py-0.5 rounded bg-accent/15 text-accent">Watching</span>
       <button type="button" class="board-control" :aria-pressed="tilted" @click="toggleTilt()">Tilt</button>
-      <button type="button" class="board-control text-base" @click="toggleMute()"
-              :aria-label="muted ? 'Enable sound' : 'Disable sound'" :title="muted ? 'Enable sound' : 'Disable sound'"
-              x-text="muted ? '🔇' : '🔊'"></button>
+      <button type="button" class="board-control" @click="toggleMute()"
+              :aria-label="muted ? 'Enable sound' : 'Disable sound'" :title="muted ? 'Enable sound' : 'Disable sound'">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 8v4h3l4 3.5v-11L6 8z"/>
+          <path x-show="!muted" d="M13 7.5a3.5 3.5 0 0 1 0 5M15.3 5.2a6.8 6.8 0 0 1 0 9.6"/>
+          <path x-show="muted" d="M13.5 8l4 4M17.5 8l-4 4"/>
+        </svg>
+      </button>
     </div>
   </div>
 

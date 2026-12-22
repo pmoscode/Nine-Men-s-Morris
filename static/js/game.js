@@ -207,11 +207,10 @@ function muehleGame() {
       return this.phase === 'over' || this.phase === 'abandoned';
     },
 
-    get resultIcon() {
-      if (this.phase === 'abandoned') return '🚪';
-      if (this.winner === 0) return '🤝';
-      if (this.spectator) return '🏁';
-      return this.myWon ? '🏆' : '💀';
+    // The winner's stone, both for a draw.
+    get resultStones() {
+      if (this.phase !== 'over') return [];
+      return this.winner === 0 ? [1, 2] : [this.winner];
     },
 
     get overTitle() {
@@ -233,7 +232,7 @@ function muehleGame() {
     get rematchLabel() {
       if (this.opponentGone) return 'Opponent left';
       if (this.rematchRequested) return 'Waiting …';
-      return this.rematchOffered ? 'Accept rematch ✓' : 'Rematch';
+      return this.rematchOffered ? 'Accept rematch' : 'Rematch';
     },
 
     // ── server message handling ────────────────────────────────────────────────
@@ -533,7 +532,12 @@ function muehleGame() {
     },
 
     async copyLink() {
-      await navigator.clipboard.writeText(this.shareLink);
+      try {
+        await navigator.clipboard.writeText(this.shareLink);
+      } catch { // no clipboard access, e.g. without HTTPS
+        this.$refs.link.select();
+        return;
+      }
       this.copied = true;
       setTimeout(() => this.copied = false, 2000);
     },

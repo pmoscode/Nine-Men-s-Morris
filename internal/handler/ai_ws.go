@@ -185,7 +185,7 @@ func (s *aiSession) readPump() {
 		Type: model.MsgGameStart,
 		Payload: model.GameStartPayload{
 			YourPlayer: 1,
-			Opponent:   "KI (" + difficultyLabel(s.difficulty) + ")",
+			Opponent:   difficultyLabel(s.difficulty) + " AI",
 			StartedAt:  time.Now().Unix(),
 		},
 	})

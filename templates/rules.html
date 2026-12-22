@@ -1,110 +1,63 @@
 {{define "title"}}Mühle – Rules{{end}}
 {{define "content"}}
-<div class="max-w-2xl mx-auto px-4 py-12">
+<div class="rules w-full max-w-5xl mx-auto px-4 py-8 sm:py-10" data-material="walnut">
+  {{template "diagram-defs" .}}
 
-  <div class="mb-8">
-    <h1 class="text-3xl font-bold mb-2" style="color:#fffffe;">Rules</h1>
-    <p style="color:#a7a9be;">Everything you need to know about Mühle.</p>
-  </div>
+  <h1 class="text-3xl font-bold mb-3">Rules</h1>
+  <p class="max-w-2xl text-lg text-muted">
+    Two players have nine stones each. Get three of your stones in a row and you take one from your opponent.
+    You win when they have only two left or cannot move.
+  </p>
 
-  <div class="space-y-6">
+  <h2>A game has three phases</h2>
+  <ol class="rules-phases">
+    <li>
+      {{template "diagram" .Placing}}
+      <h3>1. Placing</h3>
+      <p>White begins. Take turns putting one stone on any free point until all 18 are on the board.</p>
+    </li>
+    <li>
+      {{template "diagram" .Moving}}
+      <h3>2. Moving</h3>
+      <p>Now slide one stone per turn along a line to the next free point.</p>
+    </li>
+    <li>
+      {{template "diagram" .Flying}}
+      <h3>3. Flying</h3>
+      <p>Down to three stones? Then yours may jump to any free point.</p>
+    </li>
+  </ol>
 
-    <!-- Ziel -->
-    <div class="glass p-6">
-      <h2 class="text-lg font-semibold mb-3 flex items-center gap-2" style="color:#e8a045;">
-        <span>🎯</span> Objective
-      </h2>
-      <p style="color:#a7a9be;">
-        Reduce your opponent's stones to <strong style="color:#fffffe;">2 stones</strong>,
-        or block all their moves so they cannot make any more.
-      </p>
-    </div>
-
-    <!-- Brett -->
-    <div class="glass p-6">
-      <h2 class="text-lg font-semibold mb-3 flex items-center gap-2" style="color:#e8a045;">
-        <span>⬡</span> The Board
-      </h2>
-      <p style="color:#a7a9be;">
-        The board consists of <strong style="color:#fffffe;">3 concentric squares</strong> with 8 positions each,
-        connected by lines at the midpoints of the sides – <strong style="color:#fffffe;">24 positions</strong> in total.
-        Each player starts with <strong style="color:#fffffe;">9 stones</strong>.
-      </p>
-    </div>
-
-    <!-- Phasen -->
-    <div class="glass p-6">
-      <h2 class="text-lg font-semibold mb-4 flex items-center gap-2" style="color:#e8a045;">
-        <span>🔄</span> Game Phases
-      </h2>
-      <div class="space-y-4">
-        <div class="flex gap-4">
-          <div class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold" style="background:#e8a04520; color:#e8a045;">1</div>
-          <div>
-            <p class="font-semibold mb-1" style="color:#fffffe;">Placing</p>
-            <p class="text-sm" style="color:#a7a9be;">
-              Both players alternately place one stone on any free position
-              until all 18 stones (9 × 2) have been placed.
-            </p>
-          </div>
-        </div>
-        <div class="flex gap-4">
-          <div class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold" style="background:#e8a04520; color:#e8a045;">2</div>
-          <div>
-            <p class="font-semibold mb-1" style="color:#fffffe;">Moving</p>
-            <p class="text-sm" style="color:#a7a9be;">
-              Stones are moved to a <strong style="color:#fffffe;">directly adjacent free position</strong>.
-              A player with exactly 3 stones may jump to <strong style="color:#fffffe;">any free position</strong> (Flying).
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Mühle -->
-    <div class="glass p-6">
-      <h2 class="text-lg font-semibold mb-3 flex items-center gap-2" style="color:#e8a045;">
-        <span>⚡</span> Mill
-      </h2>
-      <p class="mb-3" style="color:#a7a9be;">
-        When <strong style="color:#fffffe;">3 of your own stones</strong> are placed in a straight line,
-        a <strong style="color:#e8a045;">mill</strong> is formed. The player may immediately remove any
-        opponent stone from the board.
-      </p>
-      <ul class="space-y-1 text-sm" style="color:#a7a9be;">
-        <li>• Stones from a <strong style="color:#fffffe;">closed mill</strong> may only be removed if no other stones are available.</li>
-        <li>• A mill can be <strong style="color:#fffffe;">re-formed</strong> by moving a stone away and back.</li>
+  <section class="rules-split">
+    {{template "diagram" .Mill}}
+    <div>
+      <h2>Close a mill, take a stone</h2>
+      <p>Three of your stones in a row on one line are a mill. Each time you close one, you take one of your opponent's stones off the board.</p>
+      <ul>
+        <li>Stones in a mill are protected. You may only take one if your opponent has no others.</li>
+        <li>You can open a mill and close it again on a later turn to take another stone.</li>
+        <li>If one move closes two mills, you still take just one stone.</li>
       </ul>
     </div>
+  </section>
 
-    <!-- Spielende -->
-    <div class="glass p-6">
-      <h2 class="text-lg font-semibold mb-3 flex items-center gap-2" style="color:#e8a045;">
-        <span>🏁</span> End of Game
-      </h2>
-      <ul class="space-y-2 text-sm" style="color:#a7a9be;">
-        <li class="flex items-start gap-2">
-          <span style="color:#f87171;">✗</span>
-          A player has only <strong style="color:#fffffe;">2 stones</strong> left on the board → <strong style="color:#f87171;">Defeat</strong>
-        </li>
-        <li class="flex items-start gap-2">
-          <span style="color:#f87171;">✗</span>
-          A player has <strong style="color:#fffffe;">no more moves</strong> → <strong style="color:#f87171;">Defeat</strong>
-        </li>
-        <li class="flex items-start gap-2">
-          <span style="color:#a7a9be;">=</span>
-          <span>The same position occurs for the <strong style="color:#fffffe;">third time</strong>, or there are
-          <strong style="color:#fffffe;">50 moves</strong> in a row (both players together) without a capture
-          → <strong style="color:#e8a045;">Draw</strong></span>
-        </li>
+  <section class="rules-split">
+    {{template "diagram" .Blocked}}
+    <div>
+      <h2>How a game ends</h2>
+      <p>You lose as soon as one of these happens:</p>
+      <ul>
+        <li>You have only two stones left.</li>
+        <li>It is your turn and none of your stones can move, like white in this picture.</li>
       </ul>
+      <p>The game is a draw in these cases:</p>
+      <ul>
+        <li>The same position comes up for the third time.</li>
+        <li>Nobody takes a stone for {{.MaxQuietMoves}} moves, counting both players.</li>
+      </ul>
+      <a href="/lobby" class="btn-primary mt-6">Go to the lobby</a>
     </div>
-
-  </div>
-
-  <div class="mt-8 text-center">
-    <a href="/lobby" class="btn-primary inline-block">Play now →</a>
-  </div>
+  </section>
 
 </div>
 {{end}}

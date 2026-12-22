@@ -1,17 +1,17 @@
 /* Highscore page. Won, drawn and lost keep their colour everywhere. */
 
 .score-tabs, .podium, .score-legend, .score-row {
-  --won: #86c47c; --drawn: #a7a9be; --lost: #f0866c;
+  --won: #86c47c; --drawn: var(--color-muted); --lost: var(--color-danger);
 }
 
 .score-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 -0.75rem 1.25rem; }
 .score-tabs a {
   display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.75rem;
-  border-radius: 0.5rem; font-size: 0.9375rem; font-weight: 500; color: #a7a9be;
+  border-radius: 0.5rem; font-size: 0.9375rem; font-weight: 500; color: var(--color-muted);
 }
-.score-tabs a:hover { color: #fffffe; background: rgba(255, 255, 255, 0.06); }
+.score-tabs a:hover { color: var(--color-ink); background: rgba(255, 255, 255, 0.06); }
 .score-tabs a[aria-current] {
-  color: #fffffe; text-decoration: underline; text-decoration-color: #e8a045;
+  color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-accent);
   text-decoration-thickness: 3px; text-underline-offset: 0.5rem;
 }
 
@@ -21,11 +21,6 @@
   position: relative;
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start;
   padding: 1.75rem 1rem 1.25rem; margin-bottom: 2.25rem;
-  border-radius: 0.875rem; border: 1px solid var(--board-rim);
-  background:
-    repeating-linear-gradient(1deg, transparent 0 13px, rgba(42, 23, 10, 0.16) 13px 14px, transparent 14px 31px),
-    linear-gradient(100deg, var(--board-light), var(--board-dark));
-  box-shadow: 0 0.75rem 0 var(--board-edge), 0 1.5rem 1.75rem rgba(0, 0, 0, 0.45);
 }
 .podium::before, .podium.is-complete::after { /* groove and closed mill */
   content: ""; position: absolute; top: calc(1.75rem + 2.75rem);
@@ -45,31 +40,22 @@
   padding-top: calc(2.75rem - var(--stone) / 2); min-width: 0;
 }
 .podium-place.is-first { --stone: 5.5rem; }
-.podium-stone {
-  display: grid; place-items: center; width: var(--stone); height: var(--stone); border-radius: 9999px;
+.podium .disc {
   font-size: calc(var(--stone) * 0.4); font-weight: 700; line-height: 1;
   color: #6f5a35; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
-  background:
-    radial-gradient(circle, transparent 0 53%, rgba(111, 90, 53, 0.4) 54% 56%, transparent 58%),
-    radial-gradient(circle at 36% 30%, var(--white-1), var(--white-2) 55%, var(--white-3));
-  box-shadow: 0 5px 0 #8c7549, 4px 12px 12px rgba(0, 0, 0, 0.45);
-}
-.podium-hole {
-  width: 1.125rem; height: 1.125rem; margin: calc((var(--stone) - 1.125rem) / 2) 0;
-  border-radius: 9999px; background: var(--groove); box-shadow: 0 1px 0 var(--board-rim);
 }
 .podium-name {
   max-width: 100%; margin-top: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 1.0625rem; font-weight: 600; color: #fffffe;
+  font-size: 1.0625rem; font-weight: 600; color: var(--color-ink);
 }
 .is-first .podium-name { margin-top: calc(0.9rem - (5.5rem - 4.25rem) / 2); font-size: 1.25rem; font-weight: 700; }
-.podium-score { font-size: 0.9375rem; color: #f3dfc0; font-variant-numeric: tabular-nums; }
-.podium-hole + .podium-score { margin-top: 0.9rem; }
-.is-first .podium-hole + .podium-score { margin-top: calc(0.9rem - (5.5rem - 4.25rem) / 2); }
+.podium-score { font-size: 0.9375rem; color: var(--color-sand); font-variant-numeric: tabular-nums; }
+.disc-hole + .podium-score { margin-top: 0.9rem; }
+.is-first .disc-hole + .podium-score { margin-top: calc(0.9rem - (5.5rem - 4.25rem) / 2); }
 
 .score-legend {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1.5rem;
-  margin-bottom: 0.75rem; font-size: 0.875rem; color: #a7a9be;
+  margin-bottom: 0.75rem; font-size: 0.875rem; color: var(--color-muted);
 }
 .score-key { display: flex; gap: 1rem; }
 .score-key span::before {
@@ -86,25 +72,25 @@
   padding: 0 0.75rem; font-variant-numeric: tabular-nums;
 }
 .score-list .score-row { border-top: 1px solid rgba(255, 255, 255, 0.07); }
-.score-head { font-size: 0.8125rem; color: #a7a9be; }
+.score-head { font-size: 0.8125rem; color: var(--color-muted); }
 .score-head .score-record { padding: 0.5rem 0.75rem; border-radius: 0.5rem 0.5rem 0 0; }
 
-.score-rank { color: #a7a9be; text-align: right; }
+.score-rank { color: var(--color-muted); text-align: right; }
 .score-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
-.score-list .score-name { font-weight: 600; color: #fffffe; }
+.score-list .score-name { font-weight: 600; color: var(--color-ink); }
 .score-you {
   padding: 0.0625rem 0.5rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600;
-  color: #0f0e17; background: #e8a045;
+  color: var(--color-page); background: var(--color-accent);
 }
 .score-value, .score-rate { text-align: right; }
-.score-list .score-value { font-weight: 700; color: #e8a045; }
-.score-list .score-rate { color: #a7a9be; }
+.score-list .score-value { font-weight: 700; color: var(--color-accent); }
+.score-list .score-rate { color: var(--color-muted); }
 .score-list .is-you { background: rgba(232, 160, 69, 0.08); }
-.score-list .is-unranked .score-value, .score-list .is-unranked .score-name { color: #a7a9be; font-weight: 500; }
+.score-list .is-unranked .score-value, .score-list .is-unranked .score-name { color: var(--color-muted); font-weight: 500; }
 
 .score-record { align-self: stretch; padding: 0.875rem 0.75rem; }
 .score-record.is-selected { background: rgba(255, 255, 255, 0.05); }
-.score-head .is-selected { color: #fffffe; }
+.score-head .is-selected { color: var(--color-ink); }
 .score-label { display: none; }
 .score-numbers { display: flex; justify-content: space-between; gap: 0.25rem; font-size: 0.9375rem; font-weight: 600; }
 .score-bar { display: flex; gap: 2px; height: 4px; margin-top: 0.375rem; }
@@ -123,7 +109,7 @@
   .score-rate { grid-column: 5; padding-right: 0.5rem; }
   .score-record { padding: 0.375rem 0.5rem; border-radius: 0.375rem; }
   .score-record:nth-of-type(5) { grid-column: 2; }
-  .score-label { display: block; margin-bottom: 0.125rem; font-size: 0.75rem; color: #a7a9be; white-space: nowrap; }
+  .score-label { display: block; margin-bottom: 0.125rem; font-size: 0.75rem; color: var(--color-muted); white-space: nowrap; }
 }
 @media (max-width: 480px) {
   .score-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }

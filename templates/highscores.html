@@ -3,12 +3,12 @@
 {{define "place"}}
 <li class="podium-place{{if .First}} is-first{{end}}">
   {{if .Player}}
-  <span class="podium-stone" aria-hidden="true">{{.Rank}}</span>
+  <span class="disc is-white" aria-hidden="true">{{.Rank}}</span>
   <span class="sr-only">Place {{.Rank}}:</span>
   <span class="podium-name" title="{{.Player.Name}}">{{.Player.Name}}</span>
   <span class="podium-score">{{.Player.Score}} {{if .ByElo}}ELO{{else if eq .Player.Score 1}}win{{else}}wins{{end}}</span>
   {{else}}
-  <span class="podium-hole" aria-hidden="true"></span>
+  <span class="disc-hole" aria-hidden="true"></span>
   <span class="podium-score">Place {{.Rank}} is free</span>
   {{end}}
 </li>
@@ -16,9 +16,9 @@
 
 {{define "content"}}
 {{with .Board}}
-<div class="max-w-5xl mx-auto px-4 py-8 sm:py-10" data-material="walnut">
+<div class="w-full max-w-5xl mx-auto px-4 py-8 sm:py-10" data-material="walnut">
 
-  <h1 class="text-3xl font-bold mb-4" style="color:#fffffe;">Highscores</h1>
+  <h1 class="text-3xl font-bold mb-4">Highscores</h1>
 
   <nav class="score-tabs" aria-label="Rank by games against">
     {{range .Opponents}}
@@ -26,7 +26,7 @@
     {{end}}
   </nav>
 
-  <ol class="podium{{if .Complete}} is-complete{{end}}">
+  <ol class="podium plank{{if .Complete}} is-complete{{end}}">
     {{template "place" (place 2 (index .Podium 0) .ByElo)}}
     {{template "place" (place 1 (index .Podium 1) .ByElo)}}
     {{template "place" (place 3 (index .Podium 2) .ByElo)}}
@@ -69,9 +69,9 @@
     {{end}}
   </ol>
   {{else}}
-  <div class="py-10 text-center" style="color:#a7a9be;">
+  <div class="py-10 text-center text-muted">
     <p class="mb-5">Nobody has finished a game yet. Finish one and you are on the board.</p>
-    <a href="/lobby" class="btn-primary inline-block">Go to the lobby</a>
+    <a href="/lobby" class="btn-primary">Go to the lobby</a>
   </div>
   {{end}}
 

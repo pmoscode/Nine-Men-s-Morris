@@ -1,0 +1,98 @@
+/* Start page, lobby, rules and the waiting room of a game. */
+
+.diagram { display: block; width: 100%; height: auto; }
+
+/* ── Start page ─────────────────────────────────────────────────────────── */
+
+.start {
+  flex: 1; display: grid; align-items: center; justify-items: center; align-content: center;
+  gap: 2rem; width: 100%; max-width: 64rem; margin: 0 auto; padding: 2rem 1rem;
+}
+.start-board { width: min(100%, 17rem); }
+.start-form { width: 100%; max-width: 26rem; }
+@media (min-width: 768px) {
+  .start { grid-template-columns: 1.1fr 1fr; gap: 4rem; }
+  .start-board { width: min(100%, 30rem, 100dvh - 8rem); }
+}
+
+/* ── Players and the free seat between them ─────────────────────────────── */
+
+.seats { --stone: 3.5rem; position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.seats::before { /* groove */
+  content: ""; position: absolute; top: calc(var(--stone) / 2); left: 25%; right: 25%;
+  height: 5px; border-radius: 3px; transform: translateY(-50%);
+  background: var(--groove); box-shadow: 0 1px 0 var(--board-rim);
+}
+.seat { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.625rem; min-width: 0; }
+.seat-name { max-width: 100%; padding: 0 0.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+/* ── Lobby ──────────────────────────────────────────────────────────────── */
+
+.lobby-plank { display: grid; margin-bottom: 3rem; }
+.lobby-plank > section { padding: 1.5rem; }
+.lobby-plank .seats { margin: 1.5rem 0; }
+.lobby-plank > section + section { border-top: 4px solid var(--groove); box-shadow: 0 -1px 0 var(--board-rim); }
+@media (min-width: 768px) {
+  .lobby-plank { grid-template-columns: 1fr 1fr; }
+  .lobby-plank > section { padding: 1.75rem 2rem; }
+  .lobby-plank > section + section { border-top: 0; border-left: 4px solid var(--groove); box-shadow: -1px 0 0 var(--board-rim); }
+}
+
+.levels { display: grid; gap: 0.25rem; margin: 0.875rem -0.75rem 0; }
+.level {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 0.75rem; border-radius: 0.5rem; font-size: 1.0625rem; font-weight: 600;
+}
+.level:hover { background: rgba(0, 0, 0, 0.2); }
+.level-stones { --stone: 2.5rem; position: relative; display: flex; gap: 1.25rem; }
+.level-stones > * { position: relative; }
+.level-stones::before {
+  content: ""; position: absolute; top: 50%; left: 1.25rem; right: 1.25rem;
+  height: 4px; border-radius: 2px; transform: translateY(-50%);
+  background: var(--groove); box-shadow: 0 1px 0 var(--board-rim);
+}
+.level-stones.is-mill::before { height: 7px; background: #ffc861; box-shadow: 0 0 1rem rgba(255, 200, 97, 0.4); }
+
+.open-game {
+  display: grid; align-items: center; gap: 0.25rem 1rem; min-height: 4rem; padding: 0.5rem 0;
+  grid-template-columns: minmax(0, 1fr) auto; border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.open-game-player { display: flex; align-items: center; gap: 0.75rem; min-width: 0; font-weight: 600; }
+.open-game-seat { flex-shrink: 0; width: 1.25rem; height: 1.25rem; border-radius: 9999px; border: 2px dashed var(--color-muted); }
+.open-game-action { grid-area: 1 / 2 / 3; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+@media (min-width: 640px) {
+  .open-game { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(11rem, auto); }
+  .open-game-action { grid-area: auto; }
+}
+
+/* ── Rules ──────────────────────────────────────────────────────────────── */
+
+.rules h2 { margin: 3rem 0 1.25rem; font-size: 1.5rem; font-weight: 700; line-height: 1.25; }
+.rules h3 { margin: 1rem 0 0.25rem; font-size: 1.125rem; font-weight: 600; }
+.rules li, .rules-split p { color: var(--color-muted); }
+.rules h3, .rules h2 { color: var(--color-ink); }
+.rules-phases { display: grid; gap: 2.5rem; }
+.rules-split { display: grid; gap: 1.5rem; margin-top: 4rem; align-items: center; }
+.rules-split h2 { margin: 0 0 0.75rem; }
+.rules-split ul { margin: 0.75rem 0 1.25rem; padding-left: 1.25rem; list-style: disc; }
+.rules-split li { margin-bottom: 0.5rem; }
+.rules-split li::marker { color: var(--color-accent); }
+.rules .diagram { max-width: 22rem; }
+@media (min-width: 768px) {
+  .rules-phases { grid-template-columns: repeat(3, 1fr); gap: 2rem; }
+  .rules-split { grid-template-columns: 22rem 1fr; gap: 3.5rem; }
+}
+
+/* ── Waiting room ───────────────────────────────────────────────────────── */
+
+.waiting-room {
+  position: absolute; inset: 0; z-index: 10; padding: 1rem;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  background: rgba(15, 14, 23, 0.9);
+}
+.waiting-room .disc-hole.is-calling { animation: seat-calling 2.4s ease-in-out infinite; }
+@keyframes seat-calling { 50% { box-shadow: 0 0 0 0.75rem rgba(232, 160, 69, 0.25); background: var(--color-accent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting-room .disc-hole.is-calling { animation: none; }
+}

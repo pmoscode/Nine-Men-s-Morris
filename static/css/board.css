@@ -1,7 +1,7 @@
 /* Game board. Every material is a set of colours, the drawing itself is shared. */
 
 .board-stage {
-  --chrome: 19rem; /* height of everything around the board */
+  --chrome: 16rem; /* height of everything around the board */
   --board-ratio: calc(770 / 625);
   --tilt: 0deg;
   --tilt-loss: 0; /* share of the height that disappears when tilted */
@@ -51,21 +51,20 @@
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .board-stage.is-tilted { --tilt: 24deg; --tilt-loss: 0.15; }
-.is-finished .board-stage { --chrome: 22.5rem; }
+.is-finished .board-stage { --chrome: 19.5rem; }
 
 .board .portrait { display: none; }
 
-.board .surface { fill: url(#boardSurface); stroke: var(--board-rim); stroke-width: 1.5; }
-.board .edge { fill: var(--board-edge); }
+.board-art .surface { fill: url(#boardSurface); stroke: var(--board-rim); stroke-width: 1.5; }
+.board-art .edge { fill: var(--board-edge); }
 .board .tray { fill: #000; opacity: 0.28; }
-.board .groove-light { stroke: var(--board-rim); stroke-width: 6; opacity: 0.6; }
-.board .groove { stroke: var(--groove); stroke-width: 5; }
-.board .hole { fill: var(--groove); }
+.board-art .groove-light { stroke: var(--board-rim); stroke-width: 6; opacity: 0.6; }
+.board-art .groove { stroke: var(--groove); stroke-width: 5; }
 
-.board .mills line {
+.board-art .mills line {
   stroke: #ffc861; stroke-width: 8; stroke-linecap: round; opacity: 0.75;
 }
-.board .mills .is-new {
+.board-art .mills .is-new {
   stroke-dasharray: 1;
   animation: mill-close 0.9s 0.25s ease-out backwards;
 }
@@ -75,18 +74,18 @@
   100% { stroke-dashoffset: 0; opacity: 0.75; stroke-width: 8; }
 }
 
-.board .mark { fill: none; pointer-events: none; stroke: none; stroke-width: 3; }
-.board .mark.is-last { stroke: #fff; stroke-opacity: 0.45; stroke-width: 2; }
-.board .mark.is-target { fill: #ffc861; fill-opacity: 0.85; stroke: none; }
-.board .mark.is-selected { stroke: #ffc861; stroke-opacity: 1; }
-.board .mark.is-removable { stroke: #ff7b5c; stroke-opacity: 1; stroke-width: 4; }
-.board .last-origin { fill: none; stroke: #fff; stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 4 4; }
+.board-art .mark { fill: none; pointer-events: none; stroke: none; stroke-width: 3; }
+.board-art .mark.is-last { stroke: #fff; stroke-opacity: 0.45; stroke-width: 2; }
+.board-art .mark.is-target { fill: #ffc861; fill-opacity: 0.85; stroke: none; }
+.board-art .mark.is-selected { stroke: #ffc861; stroke-opacity: 1; }
+.board-art .mark.is-removable { stroke: #ff7b5c; stroke-opacity: 1; stroke-width: 4; }
+.board-art .last-origin { fill: none; stroke: #fff; stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 4 4; }
 
-.board .stone { pointer-events: none; }
-.board .stone .lift { transition: transform 0.18s; }
-.board .stone.is-selected .lift { transform: translateY(-9px) scale(1.06); }
-.board .stone.ghost { opacity: 0.6; }
-.board .stone.ghost .shadow { display: none; }
+.board-art .stone { pointer-events: none; }
+.board-art .stone .lift { transition: transform 0.18s; }
+.board-art .stone.is-selected .lift { transform: translateY(-9px) scale(1.06); }
+.board-art .stone.ghost { opacity: 0.6; }
+.board-art .stone.ghost .shadow { display: none; }
 
 .board .hit { fill: transparent; outline: none; }
 .board .hit.is-usable { cursor: pointer; }
@@ -121,6 +120,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .board, .board-stage, .board .stone .lift { transition: none; }
-  .board .mills .is-new { animation: none; }
+  .board, .board-stage, .board-art .stone .lift { transition: none; }
+  .board-art .mills .is-new { animation: none; }
 }

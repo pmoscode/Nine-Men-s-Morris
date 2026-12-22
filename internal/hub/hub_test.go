@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -410,5 +411,27 @@ func TestDrawIsRatedForBoth(t *testing.T) {
 		if p, _ := m.h.repo.Get(name); p == nil || p.Draws != 1 || p.Wins+p.Losses != 0 {
 			t.Errorf("draw not recorded for %s: %+v", name, p)
 		}
+	}
+}
+
+func TestListRoomsOrder(t *testing.T) {
+	h := New(nil)
+	var ids []string
+	for range 4 {
+		id, _, _ := h.CreateRoom("ann", false)
+		ids = append(ids, id)
+	}
+	start := time.Now()
+	for i, id := range ids { // the clock may be too coarse for four rooms in a row
+		h.rooms[id].CreatedAt = start.Add(time.Duration(i) * time.Second)
+	}
+	h.rooms[ids[0]].Status = RoomInProgress
+
+	var got []string
+	for _, r := range h.ListRooms() {
+		got = append(got, r.ID)
+	}
+	if want := []string{ids[1], ids[2], ids[3], ids[0]}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want waiting rooms first, oldest on top: %v", got, want)
 	}
 }

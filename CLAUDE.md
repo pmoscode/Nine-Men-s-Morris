@@ -81,7 +81,7 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 
 16 possible mills are defined as a static array in `internal/game/board.go`.
 
-`game.SVGPositions` is the only source of the drawing coordinates: `templates/game.html` renders lines, holes and hit targets from it, and `board.js` reads the positions back from the DOM.
+`game.SVGPositions` is the only source of the drawing coordinates: `templates/board.html` and `templates/game.html` render lines, holes and hit targets from it, and `board.js` reads the positions back from the DOM.
 
 ### Board Rendering
 
@@ -89,9 +89,15 @@ HTTP/WebSocket → Gin router (main.go) → Handler (internal/handler/) → Hub 
 - `static/js/board.js` — draws and animates the stones, pointer/keyboard input. All 18 stones exist permanently and move between hand tray, board and the opponent's tray; `reconcile()` derives the moves by comparing states.
 - `static/css/board.css` — materials are sets of CSS variables under `[data-material=…]`. A new material needs an entry there and in `MATERIALS` in `game.js`. The 640px breakpoint must match `narrowScreen` in `board.js`.
 
+### Pages and Styles
+
+- Colours are `@theme` variables in `static/css/input.css`; use them as Tailwind classes (`text-muted`, `text-accent`) or `var(--color-…)`, not as hex values. Buttons, inputs, the wooden `.plank` and the `.disc` stones are in `base.css`; start page, lobby, rules and waiting room in `pages.css`.
+- `.plank` and `.disc` need an element with `data-material` around them.
+- `templates/board.html` contains the board drawing for the game and for small boards: `{{template "diagram-defs" .}}` once per page (needs `Positions` and `Lines`), then `{{template "diagram" .X}}`. Diagrams are built in `internal/handler/diagram.go`, which computes the highlighted points from the rules in `internal/game/`.
+
 ### Highscores
 
-`newHighscores()` (`internal/handler/highscore.go`) ranks the players for the selected group of games (`?by=players|easy|medium|hard`); styles are in `static/css/highscores.css`. Stylesheets must be imported in `static/css/input.css`.
+`newHighscores()` (`internal/handler/highscore.go`) ranks the players for the selected group of games (`?by=players|easy|medium|hard`); styles are in `static/css/highscores.css`. New stylesheets must be imported in `static/css/input.css`.
 
 ### Player Identity
 

@@ -2,6 +2,9 @@ package hub
 
 import (
 	"log"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,6 +47,7 @@ type Room struct {
 	Players         [2]*Client // nil when disconnected
 	Game            *game.GameState
 	Status          RoomStatus
+	CreatedAt       time.Time
 	StartedAt       time.Time              // set when both players first connect
 	cleanupTimers   [2]*time.Timer         // per-slot grace-period timers
 	connGen         [2]int                 // incremented per connection; invalidates stale grace timers
@@ -108,6 +112,7 @@ func (h *Hub) CreateRoom(playerName string, allowSpectators bool) (roomID, token
 		Game:            game.NewGameState(),
 		Status:          RoomWaiting,
 		AllowSpectators: allowSpectators,
+		CreatedAt:       time.Now(),
 	}
 
 	h.mu.Lock()
@@ -565,8 +570,11 @@ func (h *Hub) ListRooms() []model.RoomInfo {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	list := make([]model.RoomInfo, 0, len(h.rooms))
-	for _, r := range h.rooms {
+	rooms := slices.SortedFunc(maps.Values(h.rooms), func(a, b *Room) int {
+		return a.CreatedAt.Compare(b.CreatedAt)
+	})
+	list := make([]model.RoomInfo, 0, len(rooms))
+	for _, r := range rooms {
 		r.mu.Lock()
 		if r.Status == RoomFinished {
 			r.mu.Unlock()
@@ -587,6 +595,9 @@ func (h *Hub) ListRooms() []model.RoomInfo {
 		r.mu.Unlock()
 		list = append(list, info)
 	}
+	slices.SortStableFunc(list, func(a, b model.RoomInfo) int {
+		return strings.Compare(b.Status, a.Status) // "waiting" before "playing"
+	})
 	return list
 }
 

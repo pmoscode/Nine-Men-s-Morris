@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/pmoscode/Nine-Men-s-Morris/internal/game"
@@ -32,7 +33,6 @@ type PageHandler struct {
 func NewPage(embeddedFS fs.FS, assets *Assets, repo *repository.PlayerRepository, h *hub.Hub) (*PageHandler, error) {
 	pages := []string{"index", "lobby", "game", "highscores", "rules"}
 	funcs := template.FuncMap{
-		"add":   func(a, b int) int { return a + b },
 		"asset": assets.URL,
 		"place": func(rank int, player *standing, byElo bool) gin.H {
 			return gin.H{"Rank": rank, "Player": player, "ByElo": byElo, "First": rank == 1}
@@ -43,6 +43,7 @@ func NewPage(embeddedFS fs.FS, assets *Assets, repo *repository.PlayerRepository
 	for _, name := range pages {
 		t, err := template.New("").Funcs(funcs).ParseFS(embeddedFS,
 			"templates/layout.html",
+			"templates/board.html",
 			"templates/"+name+".html",
 		)
 		if err != nil {
@@ -56,6 +57,7 @@ func NewPage(embeddedFS fs.FS, assets *Assets, repo *repository.PlayerRepository
 func (h *PageHandler) render(c *gin.Context, page string, data gin.H) {
 	// Render completely before sending, so an error never yields half a page.
 	var html bytes.Buffer
+	data["Page"] = page
 	if err := h.tmpls[page].ExecuteTemplate(&html, "layout", data); err != nil {
 		_ = c.Error(err)
 		c.Status(http.StatusInternalServerError)
@@ -82,7 +84,12 @@ func (h *PageHandler) Index(c *gin.Context) {
 		c.Redirect(http.StatusFound, safeNext(c.Query("next")))
 		return
 	}
-	h.render(c, "index", gin.H{})
+	h.render(c, "index", gin.H{
+		"Invited":   strings.HasPrefix(c.Query("next"), "/game/"),
+		"Diagram":   startDiagram,
+		"Positions": boardPositions(),
+		"Lines":     boardLines(),
+	})
 }
 
 func (h *PageHandler) Lobby(c *gin.Context) {
@@ -91,7 +98,15 @@ func (h *PageHandler) Lobby(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/")
 		return
 	}
-	h.render(c, "lobby", gin.H{"PlayerName": name})
+	h.render(c, "lobby", gin.H{
+		"PlayerName": name,
+		"RoomGone":   c.Query("gone") != "",
+		"Levels": []gin.H{ // the stronger, the more stones: hard has a mill
+			{"ID": "easy", "Name": "Easy", "Stones": 1},
+			{"ID": "medium", "Name": "Medium", "Stones": 2},
+			{"ID": "hard", "Name": "Hard", "Stones": 3},
+		},
+	})
 }
 
 func boardPositions() []BoardPos {
@@ -126,7 +141,7 @@ func (h *PageHandler) Game(c *gin.Context) {
 		// Player arrived via share link – auto-join server-side before rendering.
 		token, ok = h.hub.JoinRoom(roomID, name)
 		if !ok {
-			c.Redirect(http.StatusFound, "/lobby")
+			c.Redirect(http.StatusFound, "/lobby?gone=1")
 			return
 		}
 		setCookie(c, cookieName, token, weekSeconds)
@@ -146,7 +161,7 @@ func (h *PageHandler) Game(c *gin.Context) {
 func (h *PageHandler) Spectate(c *gin.Context) {
 	roomID := c.Param("roomID")
 	if !h.hub.RoomAllowsSpectators(roomID) {
-		c.Redirect(http.StatusFound, "/lobby")
+		c.Redirect(http.StatusFound, "/lobby?gone=1")
 		return
 	}
 	playerName, _ := currentPlayer(c, h.repo)
@@ -179,5 +194,14 @@ func (h *PageHandler) AI(c *gin.Context) {
 }
 
 func (h *PageHandler) Rules(c *gin.Context) {
-	h.render(c, "rules", gin.H{})
+	h.render(c, "rules", gin.H{
+		"Positions":     boardPositions(),
+		"Lines":         boardLines(),
+		"Placing":       placingDiagram,
+		"Moving":        movingDiagram,
+		"Flying":        flyingDiagram,
+		"Mill":          millDiagram,
+		"Blocked":       blockedDiagram,
+		"MaxQuietMoves": game.MaxQuietMoves,
+	})
 }
